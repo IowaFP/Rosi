@@ -45,6 +45,7 @@ type Subrecord z = exists y. y < z => Pi y
 updateS : Subrecord z -> Pi z -> Pi z
 updateS r s = upd r s
 
+
 updated = updateS ('1 := 2) ('1 := 1, '2 := 2)
 
 -- Typing fails, as it should: '3 is not contained in {'1 := Nat, '2 := Nat}
@@ -81,23 +82,23 @@ prof = ('title := "Dr", 'first := "Garrett", 'last := "Morris", 'office := "1E J
 
 name' = formalName prof
 
--- Branching and existentials
+-- -- Branching and existentials
 
-type Branch : L -> * -> R[*] -> *
-type Branch l t z = exists. {l := t} < z => Pi z
+-- type Branch : L -> * -> R[*] -> *
+-- type Branch l t z = exists. {l := t} < z => Pi z
 
-type EitherOf : L -> L -> * -> R[*] -> *
-type EitherOf k l t z =
-  Sigma { 'Left  := Branch k t z,
-          'Right := Branch l t z }
+-- type EitherOf : L -> L -> * -> R[*] -> *
+-- type EitherOf k l t z =
+--   Sigma { 'Left  := Branch k t z,
+--           'Right := Branch l t z }
+
+-- -- oops : EitherOf 'A 'B Unit t -> Unit
+-- -- oops = 'Left: r  -> r.'A
+-- --      | 'Right: r -> r.'B
 
 -- oops : EitherOf 'A 'B Unit t -> Unit
--- oops = 'Left: r  -> r.'A
---      | 'Right: r -> r.'B
+-- oops @t = 'Left:  (r : Branch 'A Unit t) -> r.'A
+--         | 'Right: (r : Branch 'B Unit t) -> r.'B
 
-oops : EitherOf 'A 'B Unit t -> Unit
-oops @t = 'Left:  (r : Branch 'A Unit t) -> r.'A
-        | 'Right: (r : Branch 'B Unit t) -> r.'B
-
-whoops = (oops ('Left: ('A := tt, 'B := 0)), oops ('Right: ('A := 0, 'B := tt)))
+-- whoops = (oops ('Left: ('A := tt, 'B := 0)), oops ('Right: ('A := 0, 'B := tt)))
 

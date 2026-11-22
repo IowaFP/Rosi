@@ -20,8 +20,9 @@ instance DesugarPatterns Term where
   desugarPatterns (EApp ft xt)         = EApp <$> desugarPatterns ft <*> desugarPatterns xt
 
   desugarPatterns (ETyLam s k tm )     = ETyLam s k <$> desugarPatterns tm
-  desugarPatterns (EExLam xs ps y t m) = EExLam xs ps y t <$> desugarPatterns m
+  desugarPatterns (EExTyLam x k mty m) = EExTyLam x k mty <$> desugarPatterns m
   desugarPatterns (EPrLam p tm)        = EPrLam p <$> desugarPatterns tm
+  desugarPatterns (EExPrLam p m)       = EExPrLam p <$> desugarPatterns m
   desugarPatterns (EInst tm insts)     = (`EInst` insts) <$> desugarPatterns tm
 
   desugarPatterns (ESing ty)           = return $ ESing ty
@@ -52,7 +53,7 @@ desugarLamPattern x@(PatternVar _)       = ELam x
 desugarLamPattern (PatternRecord fields) = \mty -> ELam (PatternVar recordStr) mty . desugarPatternFields fields
 
 desugarLetPattern :: Binder -> (Term -> Term -> Term)
-desugarLetPattern x@(PatternVar _) = ELet x
+desugarLetPattern x@(PatternVar _)       = ELet x
 desugarLetPattern (PatternRecord fields) = \vt -> ELet (PatternVar recordStr) vt . desugarPatternFields fields
 
 desugarPatternFields :: [(String, Binder)] -> (Term -> Term)

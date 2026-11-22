@@ -422,10 +422,10 @@ pr = choice [ do keyword "Fold"
 --     ++ ?
 --     := /
 
-existentialBinder :: Parser ([(String, Maybe Kind)], String, Maybe Ty)
+existentialBinder :: Parser ([(String, Maybe Kind)], Binder, Maybe Ty)
 existentialBinder =
-  do xs <- concat <$> many existentialTyVars
-     y  <- lexeme identifier
+  do xs <- concat <$> some existentialTyVars
+     y  <- bindingPattern
      t  <- maybeTypeAnnotation
      return (xs, y, t)
   where
@@ -447,8 +447,7 @@ fieldBinder =
 
 bindingPattern :: Parser Binder
 bindingPattern = choice [ PatternVar <$> try (lexeme termIdentifier)
-                                              , PatternRecord <$> try (parens (commaSep fieldBinder))
-                                              ]
+                        , PatternRecord <$> try (parens (commaSep fieldBinder)) ]
 
 termLamBinders :: Parser [Term -> Term]
 termLamBinders =
@@ -464,8 +463,12 @@ termLamBinders =
       parens $ do xs <- some (lexeme (char '@' >> identifier))
                   t <- colon >> kind
                   return (map (flip ETyLam (Just t)) xs)
-    , try $ parens $ do (xs, y, t) <- existentialBinder
-                        return [EExLam xs [] y t]
+    , try $
+      parens $ do ((x, k) : xs, y, mt) <- existentialBinder
+                  return $
+                    EExTyLam x k mt :
+                    map (\(x, k) -> EExTyLam x k Nothing) xs ++
+                    [ELam y Nothing]
     , map (`ELam` Nothing) <$> try (some bindingPattern)
     ]
 
@@ -531,8 +534,12 @@ term = prefixes typedTerm where
                                 return (ELam (PatternVar x) (Just t))
 
                 , parens $
-                  do (xs, y, mty) <- lexeme existentialBinder
-                     return (EExLam xs [] y mty) ]
+                  do ((x, k) : xs, y, mty) <- try (lexeme existentialBinder)
+                     return $
+                       foldr (.) id $
+                       EExTyLam x k mty :
+                       map (\(x, k) -> EExTyLam x k Nothing) xs ++
+                       [ELam y Nothing]]
 
     -- case ,k (\,x. ,t)
     buildCase k lam t =
