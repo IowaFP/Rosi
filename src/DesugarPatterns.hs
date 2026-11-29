@@ -70,9 +70,7 @@ buildInnerBinding = foldr ((.) . bindPatternVar) id where
                   toSel = buildDeepSel recordVar . map labelFromString
                   recordVar = EVar (-1) [recordStr]
 
--- desugar all subterms in the list of operators and operands
--- this must be called before passing the list of tokens to resolveFixities
--- to desugar Pattern operators at the current level
+-- desugar everything in a list
 instance (DesugarPatterns a) => DesugarPatterns [a] where
   desugarPatterns = mapM desugarPatterns
 
