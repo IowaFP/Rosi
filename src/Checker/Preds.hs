@@ -480,12 +480,12 @@ guesses prs =
 
   guessInstInst, guessExistsInst, guessForallInst, guessAppApp, guessApp :: Guesser
 
-  guessInstInst pr@(tcin, PEq (TInst [Unknown {}, Unknown _ g] _) _, _) =
+  guessInstInst pr@(tcin, PEq (TInst [IVar {}, IVar _ g] _) _, _) =
     Just $
     do trace $ unwords ["guessing", goalName g, ":= {}"]
        writeGoal g []
        return [pr]
-  guessInstInst pr@(tcin, PEq _ (TInst [Unknown {}, Unknown _ g] _), v) =
+  guessInstInst pr@(tcin, PEq _ (TInst [IVar {}, IVar _ g] _), v) =
     Just $
     do trace $ unwords ["guessing", goalName g, ":= {}"]
        writeGoal g []
@@ -493,8 +493,8 @@ guesses prs =
   guessInstInst _ = Nothing
 
   guessExistsInst pr@(tcin, PEq t u, v)
-    | TInst (Unknown _ g : is) t' <- t, notExistential t', notUniversal u = Just $ guessEmpty g
-    | TInst (Unknown _ g : is) u' <- u, notExistential u', notUniversal t = Just $ guessEmpty g
+    | TInst (IVar _ g : is) t' <- t, notExistential t', notUniversal u = Just $ guessEmpty g
+    | TInst (IVar _ g : is) u' <- u, notExistential u', notUniversal t = Just $ guessEmpty g
     where notExistential (TExists {})  = False
           notExistential (TExistsP {}) = False
           notExistential _             = True
@@ -507,11 +507,11 @@ guesses prs =
   guessExistsInst _ = Nothing
 
   guessForallInst pr@(tcin, PEq t u, v)
-    | TInst [Unknown {}] _ <- u, TForall {} <- t = Just $ guessInstantiation t u
-    | TInst [Unknown {}] _ <- t, TForall {} <- u = Just $ guessInstantiation u t
+    | TInst [IVar {}] _ <- u, TForall {} <- t = Just $ guessInstantiation t u
+    | TInst [IVar {}] _ <- t, TForall {} <- u = Just $ guessInstantiation u t
     where -- There is a lot of similarity with the code in unifyInstantiating here...
           -- Assuming t starts with quantifiers, `u` starts with unknown instantiation
-          guessInstantiation t (TInst [Unknown n g] u) =
+          guessInstantiation t (TInst [IVar n g] u) =
             do xs' <- mapM fresh xs
                refs <- replicateM (length xs) (newRef Nothing)
                l <- theLevel
@@ -632,10 +632,10 @@ guesses prs =
       walkI (PrArg v) = return [PrArg v]
       walkI (TyPack t) = singleton . TyPack <$> walk x u m t
       walkI (PrPack v) = return [PrPack v]
-      walkI (Unknown n g) =
+      walkI (IVar n g) =
         do mis <- readGoal g
            case mis of
-             Nothing  -> return [Unknown n g]
+             Nothing  -> return [IVar n g]
              Just is' -> walkIs (shiftN 0 n is')
     walk x u m TString = return TString
     walk x u m (TPlus {}) = error "walk: TPlus should have been desugared by now"

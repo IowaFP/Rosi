@@ -198,7 +198,7 @@ instance Printable Ty where
           pprI (PrArg _)  = mempty
           pprI (TyPack t) = "@!" <> parens (ppr t)
           pprI (PrPack _) = mempty
-          pprI (Unknown n (Goal (s, r))) =
+          pprI (IVar n (Goal (s, r))) =
             do minst <- liftIO $ readIORef r
                case minst of
                  Nothing -> "^" <> ppre n <> "%" <> ppre s
@@ -265,17 +265,6 @@ instance Printable AppTerm where
   ppr (AType t) = "@" <> ppr t
   ppr (ATerm t) = ppr t
 
-instance Printable Inst where
-  ppr (TyArg t)  = "@" <> parens (ppr t)
-  ppr (PrArg _)  = mempty
-  ppr (TyPack t) = "@!" <> parens (ppr t)
-  ppr (PrPack _) = mempty
-  ppr (Unknown n (Goal (s, r))) =
-    do  minst <- liftIO $ readIORef r
-        case minst of
-          Nothing -> ppre s
-          Just is -> sep (punctuate "," (map ppr is))
-
 instance Printable Term where
   -- Special case for Nat
   ppr t | Just n <- fromPeano t =  ppre (show n)
@@ -305,7 +294,7 @@ instance Printable Term where
     pprI (PrArg _)  = mempty
     pprI (TyPack t) = "@!" <> parens (ppr t)
     pprI (PrPack _) = mempty
-    pprI (Unknown n (Goal (s, r))) =
+    pprI (IVar n (Goal (s, r))) =
       do minst <- liftIO $ readIORef r
          case minst of
            Nothing -> ppre s

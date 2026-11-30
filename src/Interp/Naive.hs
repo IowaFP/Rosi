@@ -120,7 +120,7 @@ eval' h (EApp f e) = app h (eval h f) (eval h e) where
   -- So yeah, supposed to be call-by-name here... relying on Haskell's laziness to delay evaluation
 eval' h (ETyLam s (Just k) e) = VTyLam h s k e
 eval' h (EInst e (Known is)) = foldl (inst h) (eval h e) is
-eval' h e0@(EInst e (Unknown {})) = error $ "unexpected unknown instantiation: " ++ show e0
+eval' h e0@(EInst e (IVar {})) = error $ "unexpected unknown instantiation: " ++ show e0
 eval' h (ECast e _) = eval h e
 eval' h (EPrLam _ e) = eval h e
 eval' h (ESing t) = VSing (substTy h t)

@@ -7,7 +7,6 @@ import Data.Maybe
 
 import Checker.Monad
 import Checker.Utils
-import Printer
 import Syntax
 
 import GHC.Stack
@@ -151,7 +150,7 @@ normalize eqns t@(TInst {}) =
         normI (PrArg v)  = return [(PrArg v, VEqRefl)]
         normI (TyPack t) = singleton . first TyPack <$> normalize eqns t
         normI (PrPack v) = return [(PrPack v, VEqRefl)]
-        normI i@(Unknown n g) =
+        normI i@(IVar n g) =
           do minsts <- readGoal g
              case minsts of
                Nothing -> return [(i, VEqRefl)]
