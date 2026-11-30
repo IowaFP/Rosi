@@ -20,15 +20,29 @@ data Binder =
   | PatternRecord [(String, Binder)]
   deriving (Data, Eq, Show)
 
-data Term =
-    EVar Int QName | ELam Binder (Maybe Ty) Term | EApp Term Term
-  | ETyLam String (Maybe Kind) Term  | EPrLam Pred Term
-  | EExLam [(String, Maybe Kind)] [Pred] String (Maybe Ty) Term
-  | EInst Term Insts
-  | ESing Ty | ELabel (Maybe TyCon) Term Term | EUnlabel (Maybe TyCon) Term Term
-  | EConst Const | EInfix [EInfixToken]
-  | ELet Binder Term Term | ECast Term Evid | ETyped Term Ty
-  | EStringLit String | EHole String
+data Term where
+  EVar :: Int -> QName -> Term
+  ELam :: Binder -> (Maybe Ty) -> Term -> Term
+  EApp :: Term -> Term -> Term
+  ETyLam :: String -> (Maybe Kind) -> Term -> Term
+  EPrLam :: Pred -> Term -> Term
+  EExLam :: [(String, Maybe Kind)] ->
+              [Pred] ->
+              String ->
+              (Maybe Ty) ->
+              Term ->
+              Term
+  EInst :: Term -> Insts -> Term
+  ESing :: Ty -> Term
+  ELabel :: (Maybe TyCon) -> Term -> Term -> Term
+  EUnlabel :: (Maybe TyCon) -> Term -> Term -> Term
+  EConst :: Const -> Term
+  EInfix :: [EInfixToken] -> Term
+  ELet :: Binder -> Term -> Term -> Term
+  ECast :: Term -> Evid -> Term
+  ETyped :: Term -> Ty -> Term
+  EStringLit :: String -> Term
+  EHole :: String -> Term
   deriving (Data, Eq, Show, Typeable)
 
 data EInfixToken = Operator EOp | Operand AppTerm
