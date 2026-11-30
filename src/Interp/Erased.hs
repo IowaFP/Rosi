@@ -191,12 +191,12 @@ eval' h (EExPrLam _ e) =
     _ -> error "bad environment for EExPrLam"
 eval' h (EInst t is) = inst (eval h t) is
   where
-    inst v []                = v
-    inst v (TyArg _ : is)    = inst v is
-    inst v (PrArg q : is)    = inst (prapp v (evalV h q)) is
-    inst v (TyPack _ : is)   = inst v is
-    inst v (PrPack q : is)   = inst (VPack (evalV h q) v) is
-    inst v (Unknown _ _ : _) = error "attempted to evaluate unsolved existential"
+    inst v []              = v
+    inst v (TyArg _ : is)  = inst v is
+    inst v (PrArg q : is)  = inst (prapp v (evalV h q)) is
+    inst v (TyPack _ : is) = inst v is
+    inst v (PrPack q : is) = inst (VPack (evalV h q) v) is
+    inst v (IVar _ _ : _)  = error "attempted to evaluate unsolved existential"
 eval' h (ESing t) = VSing (labelFromTy t)
 eval' h (ELabel (Just k) l e) =
   case k of

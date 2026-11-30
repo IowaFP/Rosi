@@ -161,11 +161,11 @@ instance HasVars Term where
   scope (ELet x m n) = ELet x <$> scope m <*> bindVar x Nothing (scope n)
   scope (ETyped m t) = ETyped <$> scope m <*> scope t
   scope (EInst m is) = EInst <$> scope m <*> (mapM scopeI is) where
-    scopeI (TyArg t)     = TyArg <$> scope t
-    scopeI (PrArg v)     = return (PrArg v)
-    scopeI (TyPack t)    = TyPack <$> scope t
-    scopeI (PrPack v)    = return (PrPack v)
-    scopeI (Unknown n g) = return (Unknown n g)
+    scopeI (TyArg t)  = TyArg <$> scope t
+    scopeI (PrArg v)  = return (PrArg v)
+    scopeI (TyPack t) = TyPack <$> scope t
+    scopeI (PrPack v) = return (PrPack v)
+    scopeI (IVar n g) = return (IVar n g)
   scope e@(EStringLit {}) = return e
   scope e@(EHole {}) = return e
   -- These shouldn't have been created yet

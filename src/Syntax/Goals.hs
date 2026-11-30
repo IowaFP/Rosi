@@ -91,7 +91,7 @@ instance HasGoals Insts where
     flattenI (PrArg v)  = singleton . PrArg <$> flatten v
     flattenI (TyPack t) = singleton . TyPack <$> flatten t
     flattenI (PrPack v) = singleton . PrPack <$> flatten v
-    flattenI i@(Unknown n (Goal (s, r))) =
+    flattenI i@(IVar n (Goal (s, r))) =
       do mis <- readRef r
          case mis of
            Nothing -> return [i]

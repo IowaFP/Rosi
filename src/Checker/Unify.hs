@@ -184,7 +184,7 @@ unifyInstantiating t u unify =
      let (uis, u'') = insts u'
      trace $ "7 " ++ renderString (ppr t') ++ " " ++ show (toList uis) ++ " " ++ renderString (ppr u'')
      case (t', u') of
-       (TInst [Unknown _ g] t'', TInst [Unknown _ g'] u'')
+       (TInst [IVar _ g] t'', TInst [IVar _ g'] u'')
          | goalRef g == goalRef g' -> unify t'' u''
        _ -> universals t' uis u'' -- loop t' uis u''
 
@@ -204,7 +204,7 @@ unifyInstantiating t u unify =
     -- failure.
     universals t is@(TyArg _ :<| _) u =
       __unificationFails(t, (TInst (toList is) u))
-    universals t@(TForall {}) is@(Unknown {} :<| Unknown {} :<| _) u =
+    universals t@(TForall {}) is@(IVar {} :<| IVar {} :<| _) u =
       existentials t is u
     -- Defer instantiations of metavariables
     universals t@(TUnif {}) is u =
@@ -212,7 +212,7 @@ unifyInstantiating t u unify =
     -- If there's an instantiation before a type argument, and there are
     -- predicates to be solved, solve them. This is weird corner case, but could
     -- arise with a type like `forall x. P x => forall y. ...`
-    universals t (Unknown n g :<| is@(TyArg _ :<| _)) u =
+    universals t (IVar n g :<| is@(TyArg _ :<| _)) u =
       do writeRef (goalRef g) . Just =<< mapM solve ps
          universals t' is u
       where (ps, t') = thens t
@@ -225,7 +225,7 @@ unifyInstantiating t u unify =
                  return (PrArg (VGoal g))
     -- Defer instantiations where RHS is a metavarible---might later be
     -- instantiated with quantifiers or more instantiations.
-    universals t@(TForall {}) is@(Unknown {} :<| _) u@(TUnif {}) =
+    universals t@(TForall {}) is@(IVar {} :<| _) u@(TUnif {}) =
       existentials t is u
     universals t is u
       | null qts, TExists {} <- u =
@@ -247,12 +247,12 @@ unifyInstantiating t u unify =
       -- cases. Because the unknown instantiation might also need to capture
       -- existentials, we generate a fresh unknown instantiation to add to the
       -- end of our solution.
-      | Unknown n g :<| is' <- is =
+      | IVar n g :<| is' <- is =
         do (insts, ts) <- solve n (take (length qts - length qus) qts) []
            t'' <- instantiate shiftNV n ts (quantify (drop (length qts - length qus) qts) t')
            gr <- newRef Nothing
            name <- fresh "i"
-           let i' = Unknown n (Goal (name, gr))
+           let i' = IVar n (Goal (name, gr))
            writeRef (goalRef g) (Just (insts ++ [i']))
            universals t'' (i' :<| is') u
       -- Don't actually know how this case is possible, but if we do get here
@@ -263,7 +263,7 @@ unifyInstantiating t u unify =
       where (qts, t') = univQuants t
             (qus, _) = univQuants u
 
-            solveEmpty (Unknown n g) =
+            solveEmpty (IVar n g) =
               writeRef (goalRef g) (Just [])
             solveEmpty _ =
               __unificationFails(t, TInst (toList is) u)
@@ -301,7 +301,7 @@ unifyInstantiating t u unify =
     existentials t is@(_ :|> TyPack _) u =
       __unificationFails(t, TInst (toList is) u)
     -- Defer ambiguous packs
-    existentials t is@(_ :|> Unknown {} :|> Unknown {}) u@(TExists {}) =
+    existentials t is@(_ :|> IVar {} :|> IVar {}) u@(TExists {}) =
       deferEq t (TInst (toList is) u)
     -- Defer packing of metavariables
     existentials t is u@(TUnif {}) =
@@ -309,7 +309,7 @@ unifyInstantiating t u unify =
     -- If there's an instantiation before a pack, and there are existential
     -- predicates intervening, then pack them. This is also a weird corner case,
     -- and would arise with a type like `exists x. P x => exists y. ...`
-    existentials t (is@(_ :|> TyPack _) :|> Unknown n g) u =
+    existentials t (is@(_ :|> TyPack _) :|> IVar n g) u =
       do writeRef (goalRef g) . Just =<< mapM solve ps
          existentials t is u'
       where (ps, u') = thens u
@@ -320,7 +320,7 @@ unifyInstantiating t u unify =
               do g <- newGoal "v"
                  require p g
                  return (PrPack (VGoal g))
-    existentials t@(TUnif {}) is@(_ :|> Unknown {}) u@(TExists {}) =
+    existentials t@(TUnif {}) is@(_ :|> IVar {}) u@(TExists {}) =
       deferEq t (TInst (toList is) u)
     existentials t is u
       | null qus, TForall {} <- t =
@@ -338,12 +338,12 @@ unifyInstantiating t u unify =
       -- cases. Because the unknown instantiation might also need to capture
       -- universals, we generate a fresh unknown instantiation to add to the
       -- end of our solution.
-      | is' :|> Unknown n g <- is =
+      | is' :|> IVar n g <- is =
         do (insts, us) <- solve n (take (length qus - length qts) qus) []
            u'' <- instantiate shiftNV n us (quantify (drop (length qus - length qts) qus) u')
            gr <- newRef Nothing
            name <- fresh "i"
-           let i' = Unknown n (Goal (name, gr))
+           let i' = IVar n (Goal (name, gr))
            writeRef (goalRef g) (Just (insts ++ [i']))
            existentials t (is' :|> i') u''
       -- Don't actually know how this case is possible, but if we do get here
@@ -354,7 +354,7 @@ unifyInstantiating t u unify =
       where (qts, _) = existQuants t
             (qus, u') = existQuants u
 
-            solveEmpty (Unknown n g) =
+            solveEmpty (IVar n g) =
               writeRef (goalRef g) (Just [])
             solveEmpty _ =
               __unificationFails(t, TInst (toList is) u)
@@ -386,14 +386,14 @@ unify0 :: HasCallStack => Ty -> Ty -> UnifyM Evid
 unify0 (TUnif v) (TUnif w)
   | goalRef (uvGoal v) == goalRef (uvGoal w) = return VEqRefl
 -- Solve instantiations around identical types
-unify0 (TUnif v) (TInst [Unknown 0 (Goal (_, r))] (TUnif w))
+unify0 (TUnif v) (TInst [IVar 0 (Goal (_, r))] (TUnif w))
   | v == w = do writeRef r (Just [])
                 return VEqRefl
-unify0 (TInst [Unknown 0 (Goal (_, r))] (TUnif w)) (TUnif v)
+unify0 (TInst [IVar 0 (Goal (_, r))] (TUnif w)) (TUnif v)
   | v == w = do writeRef r (Just [])
                 return VEqRefl
 -- This case doesn't seem to trigger. I don't know that it's *wrong*, tho.
--- unify0 (TInst [Unknown n i1] t) (TInst [Unknown n' i2] u)
+-- unify0 (TInst [IVar n i1] t) (TInst [IVar n' i2] u)
 --   | n == n' && i1 == i2 = unify' t u
 unify0 actual t@(TUnif v) =
   do mt <- readGoal (uvGoal v)

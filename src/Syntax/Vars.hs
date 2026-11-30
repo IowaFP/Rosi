@@ -120,25 +120,25 @@ instance HasTyVars Ty where
 
 instance HasTyVars Insts where
   shiftNV vs j n = map shiftI where
-    shiftI (TyArg t)       = TyArg (shiftNV vs j n t)
-    shiftI (PrArg v)       = PrArg v
-    shiftI (TyPack t)      = TyPack (shiftNV vs j n t)
-    shiftI (PrPack v)      = PrPack v
-    shiftI (Unknown n' ig) = Unknown (n + n') ig
+    shiftI (TyArg t)    = TyArg (shiftNV vs j n t)
+    shiftI (PrArg v)    = PrArg v
+    shiftI (TyPack t)   = TyPack (shiftNV vs j n t)
+    shiftI (PrPack v)   = PrPack v
+    shiftI (IVar n' ig) = IVar (n + n') ig
 
   isFree ns = any isFreeI where
-    isFreeI (TyArg t)    = isFree ns t
-    isFreeI (PrArg {})   = False
-    isFreeI (TyPack t)   = isFree ns t
-    isFreeI (PrPack {})  = False
-    isFreeI (Unknown {}) = False
+    isFreeI (TyArg t)   = isFree ns t
+    isFreeI (PrArg {})  = False
+    isFreeI (TyPack t)  = isFree ns t
+    isFreeI (PrPack {}) = False
+    isFreeI (IVar {})   = False
 
   subst v t is = concat <$> mapM substI is where
     substI (TyArg u) = singleton . TyArg <$> subst v t u
     substI (PrArg v) = return [PrArg v]
     substI (TyPack u) = singleton . TyPack <$> subst v t u
     substI (PrPack v) = return [PrPack v]
-    substI i@(Unknown n (Goal (_, r))) =
+    substI i@(IVar n (Goal (_, r))) =
       do minst <- readRef r
          case minst of
            Nothing -> return [i]
@@ -233,11 +233,11 @@ instance HasUVars Ty where
 
 instance HasUVars [Inst] where
   uvars level is = foldl union empty <$> mapM iuvars is where
-    iuvars (TyArg t)    = uvars level t
-    iuvars (PrArg {})   = return empty
-    iuvars (TyPack t)   = uvars level t
-    iuvars (PrPack {})  = return empty
-    iuvars (Unknown {}) = return empty
+    iuvars (TyArg t)   = uvars level t
+    iuvars (PrArg {})  = return empty
+    iuvars (TyPack t)  = uvars level t
+    iuvars (PrPack {}) = return empty
+    iuvars (IVar {})   = return empty
 
 instance HasUVars Pred where
   uvars level (PEq t u)     = uvars level t <.> uvars level u

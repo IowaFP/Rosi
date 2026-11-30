@@ -93,13 +93,10 @@ unitTy = TConApp Pi (TRow [])
 boolTy :: Ty
 boolTy = TConApp Sigma (TRow [TLabeled (TLab "False") unitTy, TLabeled (TLab "True") unitTy])
 
-data Inst = TyArg Ty | PrArg Evid | TyPack Ty | PrPack Evid | Unknown Int (Goal Insts)
+data Inst = TyArg Ty | PrArg Evid | TyPack Ty | PrPack Evid | IVar Int (Goal Insts)
   deriving (Data, Eq, Show, Typeable)
 
 type Insts = [Inst]
-
--- data Insts = Known [Inst] | Unknown Int (Goal Insts)
---   deriving (Data, Eq, Show, Typeable)
 
 infixr 4 `TThen`
 

@@ -198,7 +198,7 @@ instance Printable Ty where
           pprI (PrArg _)  = mempty
           pprI (TyPack t) = "@!" <> parens (ppr t)
           pprI (PrPack _) = mempty
-          pprI (Unknown n (Goal (s, r))) =
+          pprI (IVar n (Goal (s, r))) =
             do minst <- liftIO $ readIORef r
                case minst of
                  Nothing -> "^" <> ppre n <> "%" <> ppre s
@@ -279,7 +279,7 @@ instance Printable Term where
     pprI (PrArg _)  = mempty
     pprI (TyPack t) = "@!" <> parens (ppr t)
     pprI (PrPack _) = mempty
-    pprI (Unknown n (Goal (s, r))) =
+    pprI (IVar n (Goal (s, r))) =
       do minst <- liftIO $ readIORef r
          case minst of
            Nothing -> ppre s
