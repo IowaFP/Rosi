@@ -44,7 +44,7 @@ instance DesugarPatterns Term where
                                           -- we make the recursive call to desugar subterms before collecting and resolving fixities
   desugarPatterns (EInfix _ops)        = EInfix <$> desugarPatterns _ops
 
-recordStr = "__RECORD"
+recordStr = "$RECORD"
 
 -- parse top level of record pattern, then use helper for the interior pattern.
 desugarLamPattern :: Binder -> (Maybe Ty -> Term -> Term)
