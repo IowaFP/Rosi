@@ -15,14 +15,19 @@ data Const =
     -- TODO: can treat syn and ana as constants? is currently parse magic to insert identity function as default argument...
     -- TODO: can treat label and unlabel as constants with provided type argument?
 
+data Binder =
+    PatternVar String
+  | PatternRecord [(String, Binder)]
+  deriving (Data, Eq, Show)
+
 data Term =
-    EVar Int QName | ELam String (Maybe Ty) Term | EApp Term Term
+    EVar Int QName | ELam Binder (Maybe Ty) Term | EApp Term Term
   | ETyLam String (Maybe Kind) Term  | EPrLam Pred Term
   | EExLam [(String, Maybe Kind)] [Pred] String (Maybe Ty) Term
   | EInst Term Insts
   | ESing Ty | ELabel (Maybe TyCon) Term Term | EUnlabel (Maybe TyCon) Term Term
   | EConst Const | EInfix [EInfixToken]
-  | ELet String Term Term | ECast Term Evid | ETyped Term Ty
+  | ELet Binder Term Term | ECast Term Evid | ETyped Term Ty
   | EStringLit String | EHole String
   deriving (Data, Eq, Show, Typeable)
 
@@ -35,6 +40,16 @@ instance Ord EOp where
 
 explicitApp :: EInfixToken
 explicitApp = Operator $ Op (-1) ["__Apply"] (Just (Fixity InfixL 10))
+
+buildSel :: Term -> Term -> Term
+buildSel x = EApp (EApp (EVar (-1) (reverse ["Ro", "Base", "sel"])) x)
+
+buildDeepSel  :: Term -> [Term] -> Term
+buildDeepSel = foldl buildSel
+
+labelFromString :: String -> Term
+labelFromString = ESing . TLab
+
 
 data EOp = Op Int QName (Maybe Fixity)
   deriving (Data, Eq, Show)

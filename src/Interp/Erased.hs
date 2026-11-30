@@ -276,7 +276,7 @@ eval' h (EConst CBranch) =
                   Right i -> app g (VVariant i w s)
           _ -> error $ "bad environment for branch: " ++ show h
 eval' h (EConst CFix) =
-  eval h (ELam "f" Nothing (EApp (EVar 0 ["f", ""]) (EApp (EConst CFix) (EVar 0 ["f", []]))))
+  eval h (ELam (PatternVar "f") Nothing (EApp (EVar 0 ["f", ""]) (EApp (EConst CFix) (EVar 0 ["f", []]))))
 eval' h (EConst CStringCat) =
   VLam h $ Prim $ \h ->
     VLam h $ Prim $ \case

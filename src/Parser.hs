@@ -4,7 +4,8 @@ module Parser where
 
 import Prelude                    hiding (pi)
 
-import Syntax
+import Syntax hiding (label)
+
 
 import Control.Monad              (when)
 import Control.Monad.Reader
@@ -21,7 +22,8 @@ import System.IO                  (hPutStrLn, stderr)
 
 import Data.Char                  (isAlphaNum)
 import Data.Functor               (void)
-import Text.Megaparsec            hiding (State)
+import Text.Megaparsec hiding (State, label)
+
 import Text.Megaparsec.Char
 import Text.Megaparsec.Char.Lexer qualified as P
 
@@ -201,6 +203,8 @@ reservedLetters = ['λ']
 namespace :: Parser String
 namespace = ((:) <$> upperChar) <*> many alphaNumChar <* char '.'
 
+-- a name, used for top-level bindings, let-variables, lambda arguments, etc.
+
 identifier :: ParsecT Void [Char] (State [(Ordering, Pos)]) [Char]
 identifier  =
   do s <- (:) <$> letterChar <*> many identChar
@@ -209,10 +213,13 @@ identifier  =
      else return s
   where keywords = ["let", "in", "forall", "exists", "where"]
 
+-- label literal
+
 lidentifier :: Parser String
 lidentifier =
   char '\'' >> some identChar
 
+-- qualified identifier, can start with a path made of namespaces
 qidentifier  = do xs <- many (try namespace)
                   x <- termIdentifier
                   return (x:reverse xs)
@@ -247,6 +254,8 @@ customOperator =
 immediateParens = between (char '(') (char ')')
 immediateBackticks = between (char '`') (char '`')
 parens      = between (symbol "(") (symbol ")")
+angles :: ParsecT Void [Char] (State [(Ordering, Pos)]) a -> ParsecT Void [Char] (State [(Ordering, Pos)]) a
+
 angles      = between (symbol "<") (symbol ">")
 brackets    = between (symbol "[") (symbol "]")
 braces      = between (symbol "{") (symbol "}")
@@ -426,24 +435,41 @@ existentialBinder =
                       return (map (, Just k) xs)
         ]
 
+fieldBinder :: Parser (String, Binder)
+fieldBinder =
+    do l <- lexeme lidentifier
+       lexeme (void labels)
+       innerPattern <- bindingPattern
+       return (l, innerPattern)
 
+
+bindingPattern :: Parser Binder
+bindingPattern = choice [ PatternVar <$> try (lexeme termIdentifier)
+                                              , PatternRecord <$> try (parens (commaSep fieldBinder))
+                                              ]
 
 termLamBinders :: Parser [Term -> Term]
 termLamBinders =
   choice
-    [ singleton . flip ELam Nothing <$> try (lexeme termIdentifier)
+    [ singleton . flip ELam Nothing . PatternVar <$> try (lexeme termIdentifier)
     , singleton . flip ETyLam Nothing <$> lexeme (char '@' >> identifier)
     , try $
       parens $ do xs <- some (try (lexeme termIdentifier))
                   t <- colon >> ty
-                  return (map (flip ELam (Just t)) xs)
+                  return (map (flip ELam (Just t) . PatternVar) xs)
+
     , try $
       parens $ do xs <- some (lexeme (char '@' >> identifier))
                   t <- colon >> kind
                   return (map (flip ETyLam (Just t)) xs)
-    , parens $ do (xs, y, t) <- existentialBinder
-                  return [EExLam xs [] y t]
+    , try $ parens $ do (xs, y, t) <- existentialBinder
+                        return [EExLam xs [] y t]
+    , map (`ELam` Nothing) <$> try (some bindingPattern)
     ]
+
+
+var :: String -> Term
+var s = EVar (-1) [s]
 
 term :: Parser Term
 term = prefixes typedTerm where
@@ -455,7 +481,7 @@ term = prefixes typedTerm where
               return (foldr1 (.) (concat bs))
          <|>
            do symbol "let"
-              x <- lexeme termIdentifier
+              x <- lexeme bindingPattern
               mty <- optional $ symbol ":" >> ty
               symbol "="
               t <- term
@@ -491,15 +517,17 @@ term = prefixes typedTerm where
     <|> composeTerm
     where
     pattern =
-      do k <- choice [ ESing . TLab <$> lidentifier
+      do k <- choice [ labelFromString <$> lidentifier
                      , EVar (-1) <$> qidentifier ]
          symbol ":"
          x <- choice [ do x <- lexeme termIdentifier
-                          return (ELam x Nothing)
+                          return (ELam (PatternVar x) Nothing)
+
                      , try $
                        parens $ do x <- lexeme termIdentifier
                                    t <- colon >> ty
-                                   return (ELam x (Just t))
+                                   return (ELam (PatternVar x) (Just t))
+
                      , parens $
                        do (xs, y, mty) <- lexeme existentialBinder
                           return (EExLam xs [] y mty) ]
@@ -515,9 +543,9 @@ term = prefixes typedTerm where
 
   -- ELam "x" Nothing (EApp e1 (EApp e2 (EVar 0 ["x"])))
   o :: Term
-  o = ELam "f" Nothing
-     (ELam "g" Nothing
-     (ELam "x" Nothing
+  o = ELam (PatternVar "f") Nothing
+     (ELam (PatternVar "g") Nothing
+     (ELam (PatternVar "x") Nothing
        (EApp (EVar (-1) ["f"])
          (EApp (EVar (-1) ["g"]) (EVar (-1) ["x"])))))
 
@@ -551,29 +579,29 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
 
   goal s = Goal . (s,) <$> newIORef Nothing
 
-  ctor = do x <- choice [ ESing . TLab <$> lidentifier
+  ctor = do x <- choice [ labelFromString <$> lidentifier
                         , EVar (-1) <$> qidentifier ]
             char ':'
             notFollowedBy operatorChar
             return (EApp (EVar (-1) (reverse ["Ro", "Base", "con"])) x)
 
   sing x = [x]
-  buildSel x l = EApp (EApp (EVar (-1) (reverse ["Ro", "Base", "sel"])) x) l
 
   selection =
     do x <- choice [ EVar (-1) <$> try qidentifier
                    , EVar (-1) . singleton <$> termIdentifier
                    ]
        xs <- many $ do char '.'
-                       choice [ ESing . TLab <$> lidentifier
+                       choice [ labelFromString <$> lidentifier
                               , EVar (-1) . sing <$> identifier]
        return (foldl buildSel x xs)
 
   stor =
     do xs <- some $ do char '.'
-                       choice [ ESing . TLab <$> lidentifier
+                       choice [ labelFromString <$> lidentifier
                               , EVar (-1) . sing <$> identifier]
-       return (ELam "$x" Nothing (foldl buildSel (EVar (-1) ["$x"]) xs))
+       return (ELam (PatternVar "$x") Nothing (foldl buildSel (EVar (-1) ["$x"]) xs))
+
 
   aterm :: Parser Term
   aterm = choice [ EConst <$> constant
@@ -583,7 +611,7 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
                  , lexeme $ do char '?'
                                name <- many identChar
                                return (EHole name)
-                 , ESing . TLab <$> lexeme lidentifier
+                 , labelFromString <$> lexeme lidentifier
                  , EVar (-1) <$> try (lexeme qidentifier)
                  , ESing <$> (char '#' >> atype)
                  , buildNumber <$> lexeme number
@@ -668,8 +696,8 @@ topLevel = item lhs body where
              Just f  -> return (x, TermDef (binders $ f m)) ]
 
   wrapBinder (TmDecl (x : _) mty m _)
-    | Just ty <- mty = ELet x (ETyped m ty)
-    | otherwise      = ELet x m
+    | Just ty <- mty = ELet (PatternVar x) (ETyped m ty)
+    | otherwise      = ELet (PatternVar x) m
   wrapBinder _ = id
 
 prog :: [String] -> Parser Program

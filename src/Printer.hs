@@ -234,8 +234,8 @@ instance FromPeano Term where
 
 collectBinders :: Term -> RDoc ann
 collectBinders = go "\\" where
-  go s (ELam x Nothing m)    = go (s <+> ppre x) m
-  go s (ELam x (Just t) m)   = go (s <+> parens (ppre x <:> ppr t)) m
+  go s (ELam x Nothing m)    = go (s <+> ppr x) m
+  go s (ELam x (Just t) m)   = go (s <+> parens (ppr x <:> ppr t)) m
   go s (ETyLam x Nothing m)  = go (s <+> "@" <> ppre x) m
   go s (ETyLam x (Just k) m) = go (s <+> parens ("@" <> ppre x <:> ppr k)) m
   go s (EExLam xs _ps y mt m)
@@ -259,6 +259,12 @@ instance Printable EOp where
                              then ppre (stringFromQName qn) <> "@" <> ppre i
                              else ppre (stringFromQName qn)
 
+instance Printable Binder where
+  ppr (PatternVar s) = ppre s
+  ppr (PatternRecord fields) = "TODO"
+
+
+
 instance Printable AppTerm where
   ppr (AType t) = "@" <> ppr t
   ppr (ATerm t) = ppr t
@@ -277,6 +283,8 @@ instance Printable Term where
     with 1 $ fillSep [at 2 (ppr e1), "^", ppr e2]
   ppr (EApp (EApp (EConst CStringEq) e1) e2) =
     with 1 $ fillSep [at 2 (ppr e1), "~", ppr e2]
+  -- resugar selection
+  ppr (EApp (EApp (EInst (EVar _ ["sel","Base","Ro"]) _) obj) l) = ppr obj <> "." <> ppr l
   ppr (EApp m n) = with 4 $ fillSep [ppr m, at 5 (ppr n)]
   ppr m@(ETyLam {}) = with 0 $ collectBinders m
   ppr (EInst m is) = with 4 $ ppr m <+> brackets (sep (punctuate "," (map pprI is))) where
@@ -305,7 +313,7 @@ instance Printable Term where
     name CSyn       = "syn"
     name CAna       = "ana"
     name CFold      = "fold"
-  ppr (ELet x m n) = with 0 $ nest 2 $ fillSep ["let" <+> ppre x <+> "=" <+> ppr m <+> "in", ppr n]
+  ppr (ELet x m n) = with 0 $ nest 2 $ fillSep ["let" <+> ppr x <+> "=" <+> ppr m <+> "in", ppr n]
   ppr (ETyped e t) = with 1 (fillSep [ppr e <+> ":", ppr t])
   -- Not printing internals (yet)
   ppr (EPrLam _ m) = ppr m
