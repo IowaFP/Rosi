@@ -694,8 +694,8 @@ topLevel = item lhs body where
              Just f  -> return (x, TermDef (binders $ f m)) ]
 
   wrapBinder (TmDecl (x : _) mty m _)
-    | Just ty <- mty = ELet x (ETyped m ty)
-    | otherwise      = ELet x m
+    | Just ty <- mty = ELet (PatternVar x) (ETyped m ty)
+    | otherwise      = ELet (PatternVar x) m
   wrapBinder _ = id
 
 prog :: [String] -> Parser Program
