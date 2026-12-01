@@ -40,7 +40,7 @@ with n d =
   ifM (asks ((n >=) . level)) d (P.parens <$> at 0 d)
 
 at :: Int -> RDoc ann -> RDoc ann
-at n d = local (\po -> po {level = n}) d
+at n = local (\po -> po {level = n})
 
 sep :: [RDoc ann] -> RDoc ann
 sep = fmap P.sep . sequence
@@ -192,7 +192,7 @@ instance Printable Ty where
   ppr (TInst is t) =
     do b <- asks printInstantiations
        if b
-       then do with 3 $ fillSep (brackets (sep (punctuate "," (map pprI is))) : [ppr t])
+       then with 3 $ fillSep (brackets (sep (punctuate "," (map pprI is))) : [ppr t])
        else ppr t
     where pprI (TyArg t)  = "@" <> parens (ppr t)
           pprI (PrArg _)  = mempty
@@ -226,13 +226,13 @@ instance Printable Pred where
 class FromPeano a where
   fromPeano :: a -> Maybe Int
 
-instance FromPeano Term where
-  fromPeano :: Term -> Maybe Int
+instance FromPeano (Term s) where
+  fromPeano :: Term s -> Maybe Int
   fromPeano (EVar _ ["Zero","Nat","Data"])          = Just 0
   fromPeano (EApp (EVar _ ["Succ","Nat","Data"]) p) = fmap (+ 1) (fromPeano p)
   fromPeano _                                       = Nothing
 
-collectBinders :: Term -> RDoc ann
+collectBinders :: Term s -> RDoc ann
 collectBinders = go "\\" where
   go s (ELam x Nothing m)    = go (s <+> ppr x) m
   go s (ELam x (Just t) m)   = go (s <+> parens (ppr x <:> ppr t)) m
@@ -248,8 +248,9 @@ collectBinders = go "\\" where
              | otherwise = sep (map tyvar xs) <> " "
   go s t                     = s <+> "." <+> ppr t
 
-instance Printable EInfixToken where
-  ppr :: EInfixToken -> RDoc ann
+instance Printable (EInfixToken s) where
+  ppr :: EInfixToken s -> RDoc ann
+
   ppr (Operator op) = ppr op
   ppr (Operand e)   = parens $ ppr e
 
@@ -265,11 +266,11 @@ instance Printable Binder where
 
 
 
-instance Printable AppTerm where
+instance Printable (AppTerm s) where
   ppr (AType t) = "@" <> ppr t
   ppr (ATerm t) = ppr t
 
-instance Printable Term where
+instance Printable (Term s) where
   -- Special case for Nat
   ppr t | Just n <- fromPeano t =  ppre (show n)
   ppr (EVar _ s) = ppr s

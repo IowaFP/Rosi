@@ -9,15 +9,16 @@ import Data.List (intercalate)
 import Errors
 import Printer   (Printable, renderPretty)
 import Syntax
+import Data.Kind (Type)
 
-class DesugarInfix a where
-  desugarInfix :: a -> Either Error a
+class DesugarInfix (a :: Stage -> Type) where
+  desugarInfix :: a Parsed -> Either Error (a DeOpped)
 
 defaultFixity = Fixity InfixL 9
 
 instance DesugarInfix Term where
 
-  desugarInfix :: Term -> Either Error Term
+  desugarInfix :: Term Parsed -> Either Error (Term DeOpped)
   desugarInfix (EVar n qname)       = return $ EVar n qname
   desugarInfix (ELam x ty tm)       = ELam x ty <$> desugarInfix tm
   desugarInfix (EApp ft xt)         = EApp <$> desugarInfix ft <*> desugarInfix xt
@@ -41,11 +42,11 @@ instance DesugarInfix Term where
   desugarInfix (EHole s)            = return $ EHole s
 
                                           -- we make the recursive call to desugar subterms before collecting and resolving fixities
-  desugarInfix (EInfix _ops)        = do ops' <- desugarInfix _ops
+  desugarInfix (EInfix _ops)        = do ops' <- mapM desugarInfix _ops
                                          let ops'' = padWithApply . collectFixities $ ops'
                                          resolveFixitiesF ops''
     where
-      collectFixities :: [EInfixToken] -> [EInfixToken]
+      collectFixities :: [EInfixToken s] -> [EInfixToken s]
       collectFixities = map (\case (Operand e)                  -> Operand e
                                    (Operator (Op todo qn Nothing))   -> Operator (Op todo qn (Just defaultFixity))
                                    (Operator (Op todo qn (Just fx))) -> Operator (Op todo qn (Just fx))
@@ -60,17 +61,17 @@ instance DesugarInfix Term where
 
       padWithApply (x : xs)                                                                                                    = x : padWithApply xs
 
-      resolveFixitiesF :: [EInfixToken] -> Either Error Term
+      resolveFixitiesF :: [EInfixToken DeOpped] -> Either Error (Term DeOpped)
       resolveFixitiesF []       = error "internal: resolveFixitiesF called with empty list"
 
-      resolveFixitiesF exp = either
+      resolveFixitiesF exps = either
                                         report
                                         pure
-                                        (resolveFixities [] [] exp)
+                                        (resolveFixities [] [] exps)
                                         where
-                                          report err = Left $ ErrInfixDesugaring err exp
+                                          report err = Left $ ErrInfixDesugaring err exps
 
-      resolveFixities :: [EOp] -> [AppTerm] -> [EInfixToken] -> Either InfixDesugaringError Term
+      resolveFixities :: [EOp] -> [AppTerm DeOpped] -> [EInfixToken DeOpped] -> Either InfixDesugaringError (Term DeOpped)
 
 
       -- Based on Garrett's algorithm from habit/alb and Djikstra's shunting yard algorithm,
@@ -112,11 +113,11 @@ instance DesugarInfix Term where
           EQ -> Left $ AmbiguousPrecedenceError op0 op1
 
 
-      app1 :: EOp -> AppTerm -> Either InfixDesugaringError AppTerm
+      app1 :: EOp -> AppTerm s -> Either InfixDesugaringError (AppTerm s)
       app1 ( (Op i qn _)) (ATerm tm) = Right $ ATerm $ EApp (EVar i qn) tm
       app1 op@(Op i qn _) (AType ty) = Left $ IllegalApplyOpToTypeUnary op ty
 
-      app2 :: EOp -> AppTerm -> AppTerm -> Either InfixDesugaringError AppTerm
+      app2 :: EOp -> AppTerm s -> AppTerm s -> Either InfixDesugaringError (AppTerm s)
       -- apply a term to a type
       app2 (Op _ ["__Apply"] _) (ATerm t) (AType u)     = Right $ ATerm (EInst t [TyArg u])
       -- apply a term to a term
@@ -131,7 +132,7 @@ instance DesugarInfix Term where
 
 
 
-      applyOp :: EOp -> [AppTerm] -> Either InfixDesugaringError [AppTerm]
+      applyOp :: EOp -> [AppTerm s] -> Either InfixDesugaringError [AppTerm s]
 
       applyOp op (tm:tms)      | arityOf op == 1      = (<$> app1 op tm) (:tms)
       applyOp op (tm0:tm1:tms) | arityOf op == 2      = (<$> app2 op tm1 tm0) (:tms)
@@ -145,7 +146,7 @@ instance DesugarInfix Term where
       arityOf op                             = if fixityOf op `elem` [Prefix, Postfix] then 1 else 2
 
 
-      dumpStacks :: [EInfixToken] -> [AppTerm] -> [EInfixToken] -> String
+      dumpStacks :: [EInfixToken s] -> [AppTerm s] -> [EInfixToken s] -> String
       dumpStacks opStack tmStack tail = show (pprStack opStack, pprStack tmStack, pprStack tail)
 
 
@@ -155,19 +156,16 @@ instance DesugarInfix Term where
 -- desugar all subterms in the list of operators and operands
 -- this must be called before passing the list of tokens to resolveFixities
 -- to desugar infix operators at the current level
-instance (DesugarInfix a) => DesugarInfix [a] where
-  desugarInfix = mapM desugarInfix
-
 
 instance DesugarInfix EInfixToken where
   desugarInfix (Operand tm) = Operand <$> desugarInfix tm
-  desugarInfix op           = return op
+  desugarInfix (Operator op)           = return $ Operator op
 
 instance DesugarInfix AppTerm where
   desugarInfix (ATerm tm) = ATerm <$> desugarInfix tm
-  desugarInfix ty         = return ty
+  desugarInfix (AType ty)         = return (AType ty)
 
 
 instance DesugarInfix Decl where
   desugarInfix (TmDecl qn ty tm fx) = TmDecl qn ty <$> desugarInfix tm <*> pure fx
-  desugarInfix x                    = pure x
+  desugarInfix td@(TyDecl qn k ty)                    = pure $ TyDecl qn k ty

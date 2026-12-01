@@ -21,7 +21,7 @@ import System.Exit                (exitFailure)
 import System.IO                  (hPutStrLn, stderr)
 
 import Data.Char                  (isAlphaNum)
-import Data.Functor               (void)
+import Data.Functor               (void, ($>))
 import Text.Megaparsec hiding (State, label)
 
 import Text.Megaparsec.Char
@@ -91,7 +91,7 @@ ps p s = putStrLn $ either errorBundlePretty show $ evalState (runParserT p "" s
 
 --------------------------------------------------------------------------------
 
-type Parser = ParsecT Void [Char] (State [(Ordering, Pos)])
+type Parser = ParsecT Void String (State [(Ordering, Pos)])
 
 pushIndent :: Ordering -> Pos -> Parser ()
 pushIndent o n = lift (modify ((o, n) :))
@@ -201,11 +201,11 @@ reservedOps = [":", "++", "|", "^", "~", "@", "\\", ":=", "=", "->", "#", ".", "
 reservedLetters = ['λ']
 
 namespace :: Parser String
-namespace = ((:) <$> upperChar) <*> many alphaNumChar <* char '.'
+namespace = (:) <$> upperChar <*> many alphaNumChar <* char '.'
 
 -- a name, used for top-level bindings, let-variables, lambda arguments, etc.
 
-identifier :: ParsecT Void [Char] (State [(Ordering, Pos)]) [Char]
+identifier :: ParsecT Void String (State [(Ordering, Pos)]) String
 identifier  =
   do s <- (:) <$> letterChar <*> many identChar
      if s `elem` reservedWords
@@ -224,7 +224,7 @@ qidentifier  = do xs <- many (try namespace)
                   x <- termIdentifier
                   return (x:reverse xs)
 
-isIdentChar c =  (isAlphaNum c && c `notElem` reservedLetters) || (c == '\'') || (c == '_')
+isIdentChar c =  isAlphaNum c && c `notElem` reservedLetters || c == '\'' || c == '_'
 
 identChar :: Parser Char
 identChar = satisfy isIdentChar
@@ -254,7 +254,7 @@ customOperator =
 immediateParens = between (char '(') (char ')')
 immediateBackticks = between (char '`') (char '`')
 parens      = between (symbol "(") (symbol ")")
-angles :: ParsecT Void [Char] (State [(Ordering, Pos)]) a -> ParsecT Void [Char] (State [(Ordering, Pos)]) a
+angles :: ParsecT Void String (State [(Ordering, Pos)]) a -> ParsecT Void String (State [(Ordering, Pos)]) a
 
 angles      = between (symbol "<") (symbol ">")
 brackets    = between (symbol "[") (symbol "]")
@@ -274,7 +274,7 @@ stringLit   = lexeme (char '"' >> manyTill P.charLiteral (char '"'))
 surroundedOp          = immediateParens customOperator
 
 surroundedQIdentifier = immediateBackticks qidentifier
-surroundedIdentifier :: ParsecT Void [Char] (State [(Ordering, Pos)]) [Char]
+surroundedIdentifier :: ParsecT Void String (State [(Ordering, Pos)]) String
 surroundedIdentifier  = immediateBackticks identifier
 
 termIdentifier = try surroundedOp <|> identifier
@@ -307,7 +307,7 @@ ty = do pfs <- many prefix
   quantBinders :: Parser [(String, Maybe Kind)]
   quantBinders =
     do xs <- some (lexeme identifier)
-       m <- optional $ do colon >> kind
+       m <- optional $ colon >> kind
        return (map (, m) xs)
 
   prefix :: Parser (Ty -> Ty)
@@ -343,7 +343,7 @@ tyOrP :: Parser (Either [Pred] Ty)
 tyOrP = Left <$> try (commaSep1 pr) <|> Right <$> arrTy
 
 arrTy :: Parser Ty
-arrTy = chainr1 labTy (arrow >> return (\t u -> TApp (TApp TFun t) u))
+arrTy = chainr1 labTy (arrow >> return (TApp . TApp TFun))
 
 labTy :: Parser Ty
 labTy =
@@ -359,8 +359,8 @@ labTy =
 minusTy :: Parser Ty
 minusTy =
     chainl1 (apps <$> some mapType)
-            (choice [ lexeme (try (compl <* notFollowedBy (char '>'))) *> return TCompl  -- wtf is this?
-                    , symbol "+" *> return TPlus
+            (choice [ lexeme (try (compl <* notFollowedBy (char '>'))) $> TCompl  -- wtf is this?
+                    , symbol "+" $> TPlus
                     ])
 
 apps :: [Ty] -> Ty
@@ -448,7 +448,7 @@ bindingPattern = choice [ PatternVar <$> try (lexeme termIdentifier)
                                               , PatternRecord <$> try (parens (commaSep fieldBinder))
                                               ]
 
-termLamBinders :: Parser [Term -> Term]
+termLamBinders :: Parser [Term Parsed -> Term Parsed]
 termLamBinders =
   choice
     [ singleton . flip ELam Nothing . PatternVar <$> try (lexeme termIdentifier)
@@ -461,20 +461,20 @@ termLamBinders =
     , try $
       parens $ do xs <- some (lexeme (char '@' >> identifier))
                   t <- colon >> kind
-                  return (map (flip ETyLam (Just t)) xs)
+                  return (map (`ETyLam` Just t) xs)
     , try $ parens $ do (xs, y, t) <- existentialBinder
                         return [EExLam xs [] y t]
     , map (`ELam` Nothing) <$> try (some bindingPattern)
     ]
 
 
-var :: String -> Term
+var :: String -> Term Parsed
 var s = EVar (-1) [s]
 
-term :: Parser Term
+term :: Parser (Term Parsed)
 term = prefixes typedTerm where
 
-  prefix :: Parser (Term -> Term)
+  prefix :: Parser (Term Parsed -> Term Parsed)
   prefix = do lambda
               bs <- some termLamBinders
               dot
@@ -489,7 +489,7 @@ term = prefixes typedTerm where
               let t' = maybe t (ETyped t) mty
               return (ELet x t')
 
-  prefixes :: Parser Term -> Parser Term
+  prefixes :: Parser (Term Parsed) -> Parser (Term Parsed)
   prefixes rest =
     do mp <- optional (try prefix)
        case mp of
@@ -499,13 +499,13 @@ term = prefixes typedTerm where
   op :: String -> Parser a -> Parser a
   op s k = symbol s >> k
 
-  typedTerm :: Parser Term
+  typedTerm :: Parser (Term Parsed)
   typedTerm =
     do t <- branchTerm
        maybe t (ETyped t) <$> optional (symbol ":" >> ty)
 
-  ebinary :: Const -> Parser (Term -> Term -> Term)
-  ebinary k = return (\e1 e2 -> EApp (EApp (EConst k) e1) e2)
+  ebinary :: Const -> Parser (Term Parsed -> Term Parsed -> Term Parsed)
+  ebinary k = return (EApp . EApp (EConst k))
 
   branchTerm = chainl1 caseTerm $ choice [op "++" (ebinary CConcat) , op "|" (ebinary CBranch)]
 
@@ -542,17 +542,17 @@ term = prefixes typedTerm where
         (lam t)
 
   -- ELam "x" Nothing (EApp e1 (EApp e2 (EVar 0 ["x"])))
-  o :: Term
+  o :: (Term Parsed)
   o = ELam (PatternVar "f") Nothing
      (ELam (PatternVar "g") Nothing
      (ELam (PatternVar "x") Nothing
        (EApp (EVar (-1) ["f"])
          (EApp (EVar (-1) ["g"]) (EVar (-1) ["x"])))))
 
-  composeTerm :: Parser Term
-  composeTerm = chainr1 labTerm (op "." (return (\ e1 e2 -> EApp (EApp o e1) e2)))
+  composeTerm :: Parser (Term Parsed)
+  composeTerm = chainr1 labTerm (op "." (return (EApp . EApp o)))
 
-  labTerm :: Parser Term
+  labTerm :: Parser (Term Parsed)
   labTerm =
     do t <- stringEqTerm
        choice
@@ -573,7 +573,7 @@ term = prefixes typedTerm where
           eliminateTrivial (EInfix [Operand (AType ty)]) = fail $ "Found only explicit type" ++ show ty ++ "where a term should be"
           eliminateTrivial                     e         = return e
 
-appTerm :: Parser [EInfixToken]
+appTerm :: Parser [EInfixToken Parsed]
 appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
              return . intersperse explicitApp . map Operand $ (t:ts) where
 
@@ -601,7 +601,7 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
        return (ELam (PatternVar "$x") Nothing (foldl buildSel (EVar (-1) ["$x"]) xs))
 
 
-  aterm :: Parser Term
+  aterm :: Parser (Term Parsed)
   aterm = choice [ EConst <$> constant
                  , try (lexeme ctor)
                  , try (lexeme selection)
@@ -631,26 +631,39 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
                       return $ maybe t (`EApp` t) s
                  ]
 
-  labeledTerm :: Term -> Maybe Term
-  labeledTerm t@(ELabel _ _ _) = Just t
+  labeledTerm :: Term Parsed -> Maybe (Term Parsed)
+  labeledTerm t@(ELabel {}) = Just t
   labeledTerm _                = Nothing
 
-  buildNumber :: Int -> Term
+  buildNumber :: Int -> Term Parsed
   buildNumber 0 = EVar (-1) (reverse ["Data", "Nat", "Zero"])
   buildNumber n = EApp (EVar (-1) (reverse ["Data", "Nat", "Succ"])) (buildNumber (n - 1))
 
-  catAll = foldl (\t1 t2 -> EApp (EApp (EConst CConcat) t1) t2)
+  catAll = foldl (EApp . EApp (EConst CConcat))
 
-  labelRecord :: String -> Term -> Term
-  labelRecord s t = ELabel Nothing (ESing (TLab s)) t
+  labelRecord :: String -> Term Parsed -> Term Parsed
+  labelRecord s = ELabel Nothing (ESing (TLab s))
 
-data TL = KindSig Kind | TypeDef Ty | TypeSig Ty | TermDef Term | ImportTL [String] | FixityDecl Fixity
-  deriving (Data, Eq, Show, Typeable)
+data TL s where
+  KindSig :: Kind -> TL s
+  TypeDef :: Ty -> TL s
+  TypeSig :: Ty -> TL s
+  TermDef :: (Term s) -> TL s
+  ImportTL :: [String] -> TL s
+  FixityDecl :: Fixity -> TL s
+  deriving (Typeable)
+
+deriving instance (Eq (TL Parsed))
+deriving instance (Eq (TL DeOpped))
+
+deriving instance (Show (TL Parsed))
+deriving instance (Show (TL DeOpped))
+
 
 data LHS = TypeLHS String | TermLHS String | ImportLHS | FixityLHS FixityKind
   deriving (Show)
 
-topLevel :: Parser ([Char], TL)
+topLevel :: Parser (String, TL Parsed)
 topLevel = item lhs body where
   lhs = choice
           [ ImportLHS <$ keyword "import"
@@ -672,7 +685,7 @@ topLevel = item lhs body where
     choice
       [ colon *> ((x,) . KindSig <$> kind)
       , do bs <- many typeLamBinders
-           let binders = foldr (.) id (map (uncurry TLam) (concat bs))
+           let binders = foldr ((.) . uncurry TLam) id (concat bs)
            symbol "=" *> ((x,) . TypeDef . binders <$> ty) ]
   body (TermLHS x) = termRHS x
   body (FixityLHS fx) = do lvl <- lexeme number
@@ -688,7 +701,7 @@ topLevel = item lhs body where
            whereBlock <- optional $
              do keyword "where"
                 Prog (_, locals) <- defns [] =<< block (item (lexeme termIdentifier) termRHS)
-                return $ foldr (.) id (map wrapBinder  locals)
+                return $ foldr ((.) . wrapBinder) id locals
            case whereBlock of
              Nothing -> return (x, TermDef (binders m))
              Just f  -> return (x, TermDef (binders $ f m)) ]
@@ -698,10 +711,10 @@ topLevel = item lhs body where
     | otherwise      = ELet (PatternVar x) m
   wrapBinder _ = id
 
-prog :: [String] -> Parser Program
+prog :: [String] -> Parser (Program Parsed)
 prog moduleNames = whitespace >> block topLevel >>= defns moduleNames
 
-defns :: MonadFail m => [String] -> [(String, TL)] -> m Program
+defns :: MonadFail m => [String] -> [(String, TL Parsed)] -> m (Program Parsed)
 defns moduleNames tls
   | not (null unmatchedTypeSigs) = fail $ "definitions of " ++ intercalate ", " unmatchedTypeSigs ++ " lack bodies"
   | not (null unmatchedTypeDefs) = fail $ "definitions of types " ++ intercalate ", " unmatchedTypeDefs ++ " lack kind signatures"
@@ -766,7 +779,7 @@ defns moduleNames tls
 
 
 
-parse :: String -> [String] -> String -> IO Program
+parse :: String -> [String] -> String -> IO (Program Parsed)
 parse fileName moduleNames s =
   do let tls = evalState (runParserT (prog moduleNames <* eof) fileName s) []
      case tls of

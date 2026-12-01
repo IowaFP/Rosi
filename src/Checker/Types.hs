@@ -127,7 +127,7 @@ assume p = local (\env -> env { pctxt = (p, VVar 0) : shiftPC 1 (pctxt env)})
 
 --
 
-checkTy' :: Term -> Ty -> Kind -> KindM Ty
+checkTy' :: Term s -> Ty -> Kind -> KindM Ty
 checkTy' e t k = typeErrorContext (ErrContextTerm e . ErrContextType t) $ checkTy t k
 
 checkTy :: Ty -> Kind -> KindM Ty

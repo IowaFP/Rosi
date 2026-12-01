@@ -77,7 +77,7 @@ instance HasTyVars Ty where
   isFree ns (TMap t)        = isFree ns t
   isFree ns (TCompl t u)    = isFree ns t || isFree ns u
   isFree ns TString         = False
-  isFree ns (TInst is t)    = isFree ns is || isFree ns t where
+  isFree ns (TInst is t)    = isFree ns is || isFree ns t
   isFree ns (TMapApp t)     = isFree ns t
   isFree ns (TPlus y z)     = isFree ns y || isFree ns z
   isFree ns (TConOrd _ _ t) = isFree ns t
@@ -154,7 +154,7 @@ instance HasTyVars Pred where
   subst v t (PPlus x y z) = PPlus <$> subst v t x <*> subst v t y <*> subst v t z
   subst v t (PFold z)     = PFold <$> subst v t z
 
-instance HasTyVars Term where
+instance HasTyVars (Term s) where
   shiftNV _ _ _ e@(EVar {})            = e
   shiftNV vs j n (ELam x mt e)         = ELam x (shiftNV vs j n <$> mt) (shiftNV vs j n e)
   shiftNV vs j n (EApp f e)            = EApp (shiftNV vs j n f) (shiftNV vs j n e)
@@ -179,7 +179,7 @@ instance HasTyVars Term where
 
   subst = error "subst not implemented for terms"
 
-instance HasTyVars [Decl] where
+instance HasTyVars [Decl s] where
   shiftNV vs j n []                      = []
   shiftNV vs j n (TyDecl q k t : ds)     = TyDecl q k (shiftNV vs j n t) : shiftNV vs (j + 1) n ds
   shiftNV vs j n (TmDecl q mt e mf : ds) = TmDecl q (shiftNV vs j n <$> mt) (shiftNV vs j n e) mf : shiftNV vs j n ds
@@ -225,7 +225,7 @@ instance HasUVars Ty where
   uvars _ TString = return empty
   uvars level (TCompl t1 t2) = uvars level t1 <.> uvars level t2
   uvars level (TPlus _ _) = error "uvars: TPlus should be desugared by now"
-  uvars level (TConOrd _ _ _) = error "uvars: TConOrd should be desugared by now"
+  uvars level (TConOrd {}) = error "uvars: TConOrd should be desugared by now"
 
 instance HasUVars [Inst] where
   uvars level is = foldl union empty <$> mapM iuvars is where
@@ -258,5 +258,41 @@ instance HasEvVars Evid where
 instance HasEvVars Ty where
   shiftEV j n = everywhere (mkT (shiftEV @Evid j n))
 
-instance HasEvVars Term where
-  shiftEV j n = everywhere (id `extT` shiftEV @Evid j n `extT` shiftEV @Ty j n)
+instance HasEvVars Insts where
+      shiftEV j n = map (shiftEV j n)
+
+instance HasEvVars Inst where
+  shiftEV j n (TyArg t)  = TyArg $ shiftEV j n t
+  shiftEV j n (PrArg v)  = PrArg $ shiftEV j n v
+  shiftEV j n (TyPack t) = TyPack $ shiftEV j n t
+  shiftEV j n (PrPack v) = PrPack $ shiftEV j n v
+  -- TODO(tmackinlay): Do we need to perform the shift inside the ref? If so how?
+  shiftEV j n i@(Unknown m (Goal (s, r))) = i
+
+instance HasEvVars (EInfixToken Parsed) where
+  shiftEV j n (Operand t)= Operand $ shiftEV j n t
+  shiftEV j n op@(Operator _) = op
+
+instance HasEvVars (AppTerm Parsed) where
+  shiftEV j n (AType ty) = AType $ shiftEV j n ty
+  shiftEV j n (ATerm tm) = ATerm $ shiftEV j n tm
+
+instance HasEvVars (Term Parsed) where
+  shiftEV j n t@(EVar x qname)          = t
+  shiftEV j n t@(EConst c)              = t
+  shiftEV j n t@(EStringLit s)          = t
+  shiftEV j n t@(EHole s)               = t
+  shiftEV j n t@(ELam x mty tm)         = ELam x (fmap (shiftEV j n) mty) (shiftEV j n tm)
+  shiftEV j n t@(EApp ft xt)            = EApp (shiftEV j n ft) (shiftEV j n xt)
+  shiftEV j n t@(ETyLam s k tm)         = ETyLam s k (shiftEV j n tm)
+  shiftEV j n t@(EExLam xs ps y mty m)  = EExLam xs ps y (fmap (shiftEV j n) mty) (shiftEV j n m)
+  shiftEV j n t@(EPrLam p tm)           = EPrLam p $ shiftEV j n tm
+  shiftEV j n t@(EInst tm insts)        = EInst (shiftEV j n tm) (shiftEV j n insts)
+  shiftEV j n t@(ESing ty)              = ESing $ shiftEV j n ty
+  shiftEV j n t@(ELabel tc lt xt)       = ELabel tc (shiftEV j n lt) (shiftEV j n xt)
+  shiftEV j n t@(EUnlabel tc xt lt)     = EUnlabel tc (shiftEV j n xt) (shiftEV j n lt)
+  shiftEV j n t@(ELet x vt et)          = ELet x (shiftEV j n vt) (shiftEV j n et)
+  shiftEV j n t@(ECast tm evid)         = ECast (shiftEV j n tm) (shiftEV j n evid)
+  shiftEV j n t@(ETyped tm ty)          = ETyped (shiftEV j n tm) (shiftEV j n ty)
+  shiftEV j n t@(EInfix _ops)           = EInfix $ map (shiftEV j n) _ops
+

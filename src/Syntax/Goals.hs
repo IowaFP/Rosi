@@ -1,7 +1,5 @@
-{-# LANGUAGE TypeApplications #-}
 module Syntax.Goals where
 
-import Data.Generics hiding (TyCon)
 import Data.List
 
 import Syntax.Common
@@ -97,22 +95,32 @@ instance HasGoals Insts where
            Nothing -> return [i]
            Just is -> flatten (shiftNV [] 0 n is)
 
-instance HasGoals Term where
-  flatten = everywhereM (pure
-                  `extM` flattenInsts
-                  `extM` flatten @Ty
-                  `extM` flatten @Pred
-                  `extM` flatten @Kind
-                  `extM` flatten @Evid
-                  `extM` flatten @TyCon)
-    where
-      (f <=< g) x = g x >>= f
-      flattenInsts (EInst m is) =
-        do is' <- flatten is
-           case is' of
-             [] -> return m
-             _  -> return (EInst m is')
-      flattenInsts m            = return m
+instance HasGoals (Term DeOpped) where
+  flatten :: MonadRef m => Term DeOpped -> m (Term DeOpped)
+  flatten (EVar n qname)         = return $ EVar n qname
+  flatten (ELam x mty tm)        = ELam x <$> mapM flatten mty <*> flatten tm
+  flatten (EApp ft xt)           = EApp <$> flatten ft <*> flatten xt
+
+  flatten (ETyLam s k tm )       = ETyLam s k <$> flatten tm
+  flatten (EExLam xs ps y mt m)  =   do ps' <- mapM flatten ps
+                                        mt'  <- mapM flatten mt
+                                        m'  <- flatten m
+                                        return $ EExLam xs ps' y mt' m'
+  flatten (EPrLam p tm)          = EPrLam <$> flatten p <*> flatten tm
+  flatten t@(EInst tm is)        = do tm' <- flatten tm
+                                      is' <- flatten is
+                                      case is' of
+                                        [] -> return tm'
+                                        _  -> return (EInst tm' is')
+  flatten (ESing ty)             = ESing <$> flatten ty
+  flatten (ELabel tc lt xt)      = ELabel <$> mapM flatten tc <*> flatten lt <*> flatten xt
+  flatten (EUnlabel tc xt lt)    = EUnlabel <$> mapM flatten tc <*> flatten xt <*> flatten lt
+  flatten (EConst c)             = return $ EConst c
+  flatten (ELet x vt et)         = ELet x <$> flatten vt <*> flatten et
+  flatten (ECast tm evid)        = (`ECast` evid) <$> flatten tm
+  flatten (ETyped tm ty)         = (`ETyped` ty) <$> flatten tm
+  flatten (EStringLit s)         = return $ EStringLit s
+  flatten (EHole s)              = return $ EHole s
 
 isRefl :: Evid -> Bool
 isRefl VEqRefl  = True
@@ -187,7 +195,7 @@ instance HasGoals Evid where
   flatten (VEqLeq v1 v2) = foldBinary VEqLeq <$> flatten v1 <*> flatten v2
   flatten (VEqPlus v1 v2 v3) =
     do vs' <- mapM flatten [v1, v2, v3]
-       return (if all isRefl vs' then VEqRefl else VEqPlus (vs' !! 0) (vs' !! 1) (vs' !! 2))
+       return (if all isRefl vs' then VEqRefl else VEqPlus (head vs') (vs' !! 1) (vs' !! 2))
   flatten v = return v
     -- Covers: VVar, VRefl, VLeqSimple, VPlusSimple, VEqBeta, VEqMap, VEqCompl, VEqDefn,
     -- VEqLiftTyCon, VEqTyConSing, VEqMapId, VEqMapCompose, VFold

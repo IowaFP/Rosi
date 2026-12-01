@@ -12,9 +12,9 @@ import Syntax
 class DesugarPatterns a where
   desugarPatterns :: a -> Either Error a
 
-instance DesugarPatterns Term where
+instance DesugarPatterns (Term s) where
 
-  desugarPatterns :: Term -> Either Error Term
+  desugarPatterns :: Term s -> Either Error (Term s)
   desugarPatterns (EVar n qname)       = return $ EVar n qname
   desugarPatterns (ELam x mty tm)       = desugarLamPattern x mty <$> desugarPatterns tm
   desugarPatterns (EApp ft xt)         = EApp <$> desugarPatterns ft <*> desugarPatterns xt
@@ -47,16 +47,16 @@ instance DesugarPatterns Term where
 recordStr = "$RECORD"
 
 -- parse top level of record pattern, then use helper for the interior pattern.
-desugarLamPattern :: Binder -> (Maybe Ty -> Term -> Term)
+desugarLamPattern :: Binder -> (Maybe Ty -> Term s -> Term s)
 desugarLamPattern x@(PatternVar _)       = ELam x
 desugarLamPattern (PatternRecord fields) = \mty -> ELam (PatternVar recordStr) mty . desugarPatternFields fields
 
-desugarLetPattern :: Binder -> (Term -> Term -> Term)
+desugarLetPattern :: Binder -> (Term s -> Term s -> Term s)
 desugarLetPattern x@(PatternVar _) = ELet x
 desugarLetPattern (PatternRecord fields) = \vt -> ELet (PatternVar recordStr) vt . desugarPatternFields fields
 
-desugarPatternFields :: [(String, Binder)] -> (Term -> Term)
-desugarPatternFields = foldr ((.) . (buildInnerBinding . buildPaths)) id
+desugarPatternFields :: [(String, Binder)] -> (Term s -> Term s)
+desugarPatternFields = foldr ((.) . buildInnerBinding . buildPaths) id
 
 -- at each level, return a list of labels and the term that they map to.
 -- with the returned value, prepend the current level's label to each of the lists.
@@ -64,7 +64,7 @@ buildPaths :: (String, Binder) -> [([String], String)]
 buildPaths (l, PatternVar x)         = [([l], x)]
 buildPaths (l, PatternRecord fields) = first (l :) <$> concatMap buildPaths fields
 
-buildInnerBinding :: [([String], String)] -> (Term -> Term)
+buildInnerBinding :: [([String], String)] -> (Term s -> Term s)
 buildInnerBinding = foldr ((.) . bindPatternVar) id where
                   bindPatternVar (ls, x) = (ELet (PatternVar x) . toSel) ls
                   toSel = buildDeepSel recordVar . map labelFromString
@@ -75,15 +75,15 @@ instance (DesugarPatterns a) => DesugarPatterns [a] where
   desugarPatterns = mapM desugarPatterns
 
 
-instance DesugarPatterns EInfixToken where
+instance DesugarPatterns (EInfixToken s) where
   desugarPatterns (Operand tm) = Operand <$> desugarPatterns tm
   desugarPatterns op           = return op
 
-instance DesugarPatterns AppTerm where
+instance DesugarPatterns (AppTerm s) where
   desugarPatterns (ATerm tm) = ATerm <$> desugarPatterns tm
   desugarPatterns ty         = return ty
 
 
-instance DesugarPatterns Decl where
+instance DesugarPatterns (Decl s) where
   desugarPatterns (TmDecl qn ty tm fx) = TmDecl qn ty <$> desugarPatterns tm <*> pure fx
   desugarPatterns x                    = pure x

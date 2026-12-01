@@ -63,12 +63,12 @@ unprog (Prog ds) = ds
 -- ----------------------------------------------------------------------------
 -- Parsing and import chasing
 
-parseChasing :: [FilePath] -> [FilePath] -> IO [Decl]
+parseChasing :: [FilePath] -> [FilePath] -> IO [Decl Parsed]
 parseChasing additionalImportDirs fs =
   do fs' <- mapM findStartingPoint fs
      evalStateT (chase fs') [] where
 
-  chase :: [([String], FilePath)] -> StateT [FilePath] IO [Decl]
+  chase :: [([String], FilePath)] -> StateT [FilePath] IO [Decl Parsed]
   chase [] = return []
   chase ((moduleName, fn) : fns) =
     do already <- get
@@ -126,7 +126,7 @@ main = do setLocaleEncoding utf8
           decls <- parseChasing (imports flags) (inputs flags)
           dePatterned <- reportErrors flags $ desugarPatterns decls
           scoped <- reportErrors flags $ runScopeM $ scopeProg dePatterned
-          deOpped <- reportErrors flags $ desugarInfix scoped
+          deOpped <- reportErrors flags $ mapM desugarInfix scoped
           checked <- goCheck flags [] [] [] deOpped
           when (doPrintTyped flags) $
             mapM_ (putDocWLn 120 flags . pprTyping) checked
@@ -135,7 +135,7 @@ main = do setLocaleEncoding utf8
           sequence_ [putStrLn $ stringFromQName x ++ " = " ++ show v | (x, v) <- output]
           when (printOkay flags) $ putStrLn "okay"
   where
-    goCheck :: Flags -> KCtxt -> PCtxt -> TCtxt -> [Decl] -> IO [(QName, Ty, [Pred], Term)]
+    goCheck :: Flags -> KCtxt -> PCtxt -> TCtxt -> [Decl DeOpped] -> IO [(QName, Ty, [Pred], Term DeOpped)]
     goCheck flags _ _ _ [] =
       do when (doShowProgress flags) $ hPutStr stderr ('\r' : replicate 80 ' ' ++ "\r")
          return []
@@ -170,7 +170,7 @@ main = do setLocaleEncoding utf8
            TExistsP {} -> unpackExistential
            _           -> ((v, ty', [], te'') :) <$> goCheck flags d p ((v, ty') : g) ds
 
-    goEvalE :: Env -> [(QName, Ty, [Pred], Term)] -> IO [(QName, Value)]
+    goEvalE :: Env -> [(QName, Ty, [Pred], Term DeOpped)] -> IO [(QName, Value)]
     goEvalE _ [] = return []
     goEvalE h ((x, t, ps, m) : ds)
       | hasHoles m = return []

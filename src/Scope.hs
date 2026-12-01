@@ -40,7 +40,7 @@ tyvar x = do names <- asks fst
                Nothing -> throwError (ErrUnboundTyVar x)
                Just i  -> return (i, names !! i)
 
-var :: QName -> ScopeM (Term, Maybe Fixity)
+var :: QName -> ScopeM (Term Parsed, Maybe Fixity)
 var x = do names <- asks snd
            case finds names of
             [] -> throwError (ErrUnboundVar x)
@@ -147,7 +147,7 @@ instance HasVars Pred where
 -- There's no `instance HasVars Evid` because evidence is all constructed during
 -- type checking, and so starts with de Bruijn indices.
 
-instance HasVars Term where
+instance HasVars (Term Parsed) where
   scope (EVar _ x) = fst <$> var x
   scope (EConst c) = return (EConst c)
 
@@ -162,7 +162,7 @@ instance HasVars Term where
   scope (ELet (PatternVar x) m n) = ELet (PatternVar x) <$> scope m <*> bindVar x Nothing (scope n)
   scope (ELet (PatternRecord _) m n) = error "scope: Record Pattern in let"
   scope (ETyped m t) = ETyped <$> scope m <*> scope t
-  scope (EInst m is) = EInst <$> scope m <*> (mapM scopeI is) where
+  scope (EInst m is) = EInst <$> scope m <*> mapM scopeI is where
     scopeI (TyArg t)     = TyArg <$> scope t
     scopeI (PrArg v)     = return (PrArg v)
     scopeI (TyPack t)    = TyPack <$> scope t
@@ -174,7 +174,7 @@ instance HasVars Term where
   scope EPrLam{} = error "scope: EPrLam"
   scope ECast{} = error "scope: ETyEqu"
   scope (EInfix s) = EInfix <$> scope s
-instance HasVars Decl where
+instance HasVars (Decl Parsed) where
   scope (TmDecl x Nothing m fx) =
     (TmDecl x Nothing <$> withError (ErrContextTerm m) (scope m)) <*> pure fx
   scope (TmDecl x (Just t) m fx) =
@@ -185,23 +185,23 @@ instance HasVars Decl where
     TyDecl x k <$>
       withError (ErrContextType t) (implicitQuantifiers t)
 
-instance HasVars EInfixToken where
+instance HasVars (EInfixToken Parsed) where
   scope (Operand e) = Operand <$> scope e
   scope explicitApp@(Operator (Op _ ["__Apply"] _)) = return explicitApp
   scope (Operator (Op _ qn _)) = do ~(EVar i qn', fx) <- var qn
                                     return $ Operator (Op i qn' fx)
 
-instance HasVars AppTerm where
-  scope :: AppTerm -> ScopeM AppTerm
+instance HasVars (AppTerm Parsed) where
+  scope :: AppTerm Parsed -> ScopeM (AppTerm Parsed)
   scope (ATerm tm) = ATerm <$> scope tm
   scope (AType ty) = AType <$> scope ty
 
-scopeProg :: [Decl] -> ScopeM [Decl]
+scopeProg :: [Decl Parsed] -> ScopeM [Decl Parsed]
 scopeProg []                        = return []
 scopeProg (d@(TmDecl x _ _ f) : ds) = (:) <$> scope d <*> bindGVar x f (scopeProg ds)
 scopeProg (d@(TyDecl x _ _) : ds)   = (:) <$> scope d <*> bindGTyVar x (scopeProg ds)
 
 
 test1 =
-  runScopeM $ scope $
+  runScopeM $ scope @(Decl Parsed) $
   TmDecl ["id"] (Just (TApp (TApp TFun (TVar (-1) ["a"])) (TVar (-1) ["a"]))) (ELam (PatternVar "x") Nothing (EVar (-1) ["x"])) Nothing

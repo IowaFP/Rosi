@@ -20,15 +20,15 @@ trace s x =
 
 type Env = ([EValue], [Value])
 
-data Body = Term Term | Prim (Env -> Value)
+data Body s = Term (Term s) | Prim (Env -> Value)
 
-instance Show Body where
+instance Show (Body s) where
   show (Term t) = renderString (ppr t)
   show (Prim _) = "<<prim>>"
 
 data Value
-  = VPrLam Env Body
-  | VLam Env Body
+  = VPrLam Env (Body DeOpped)
+  | VLam Env (Body DeOpped)
   | VSing (Maybe String)
   | VVariant Int Value (Maybe String)
   | VRecord [Value] [Maybe String]
@@ -135,7 +135,7 @@ es <!> n = included es !! n
 data EValue = VLeq EList | VPlus EList | VEq | VVFold Int
   deriving (Show)
 
-evalB :: Env -> Body -> Value
+evalB :: Env -> Body DeOpped -> Value
 evalB h (Term e) = eval h e
 evalB h (Prim f) = f h
 
@@ -171,7 +171,7 @@ labelFromTy :: Ty -> Maybe String
 labelFromTy (TLab s) = Just s
 labelFromTy _        = Nothing
 
-eval, eval' :: (HasCallStack) => Env -> Term -> Value
+eval, eval' :: (HasCallStack) => Env -> Term DeOpped -> Value
 eval h e =
   trace ("Eval: " ++ renderString (ppr e)) $
   eval' h e
@@ -314,7 +314,7 @@ eval' h (EConst CFold) =
               (VVFold n : _, r : def : comp : single : _) ->
                 let vs = recordFrom r
                     one k = app (app (prapp single (VLeq $ Incl [k])) (VSing Nothing)) (fst (vs k))
-                 in if n == 0 then def else foldl (\v w -> app (app comp v) w) (one 0) (map one [1 .. n - 1])
+                 in if n == 0 then def else foldl (app . app comp) (one 0) (map one [1 .. n - 1])
               _ -> error "bad environment for fold"
 eval' h (ECast e q) = q `seq` eval h e
 eval' h (ETyped e _) = eval h e
@@ -324,7 +324,7 @@ eval' h e = error $ "eval' missing " ++ show e
 evalV :: Env -> Evid -> EValue
 evalV (hp, he) (VVar i)    = hp !! i
 evalV h (VPredEq _ v)      = evalV h v
-evalV h v@(VLeqRefl)       = VLeq $ evalLeq h v
+evalV h v@VLeqRefl       = VLeq $ evalLeq h v
 evalV h v@(VLeqTrans {})   = VLeq $ evalLeq h v
 evalV h v@(VLeqSimple {})  = VLeq $ evalLeq h v
 evalV h v@(VLeqLiftL {})   = VLeq $ evalLeq h v

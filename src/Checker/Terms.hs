@@ -26,7 +26,7 @@ assume p m =
      ps <- expand qs [(p, VVar 0)]
      local (\env -> env { pctxt = ps }) m
 
-expectT :: Term -> Ty -> Ty -> CheckM Evid
+expectT :: Term DeOpped -> Ty -> Ty -> CheckM Evid
 expectT m actual expected =
   do trace ("expect (" ++ renderString (ppr actual) ++ ") (" ++ renderString (ppr expected) ++ ")")
      eqns <- asks (pickEqns . pctxt)
@@ -46,17 +46,17 @@ expectT m actual expected =
              [actual'0, expected'0] <- mapM flatten [actual', expected']
              typeError (ErrContextTerm m $ ErrPredMismatch actual0 expected0 actual'0 expected'0)
 
-wrap :: Evid -> Term -> Term
+wrap :: Evid -> Term DeOpped -> Term DeOpped
 wrap VEqRefl t = t
 wrap q t       = ECast t q
 
-checkTerm' :: Term -> Ty -> CheckM Term
+checkTerm' :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
 checkTerm' e t = checkTerm e =<< flatten t
 
 lookupVar :: Int -> CheckM Ty
 lookupVar i = asks (lookupV i . tctxt)
 
-checkTerm :: Term -> Ty -> CheckM Term
+checkTerm :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
 checkTerm m t =
   do g <- asks tctxt
      l <- theLevel
@@ -65,13 +65,13 @@ checkTerm m t =
        return $ "checkTerm@" ++ show l ++ " (" ++ renderString (ppr m) ++ ") (" ++ renderString (ppr t') ++ ")"-- ") in (" ++ intercalate "," (map (renderString . ppr) g) ++ ")"
      typeErrorContext (ErrContextTerm m) $ checkTerm0 m t
 
-wrapInst :: Ty -> (Ty -> CheckM Term) -> CheckM Term
+wrapInst :: Ty -> (Ty -> CheckM (Term DeOpped)) -> CheckM (Term DeOpped)
 wrapInst expected k =
   do iv <- newRef Nothing
      name <- fresh "i"
      flip EInst [Unknown 0 (Goal (name, iv))] <$> k (TInst [Unknown 0 (Goal (name, iv))] expected)
 
-checkTerm0 :: Term -> Ty -> CheckM Term
+checkTerm0 :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
 checkTerm0 (ETyLam v Nothing e) expected =
   do k <- kindGoal "d"
      checkTerm (ETyLam v (Just k) e) expected
@@ -79,15 +79,13 @@ checkTerm0 e0@(ETyLam v (Just k) e) expected =
   do tcod <- expectedGoal "cod"
      q <- expectT e0 (TForall v (Just k) tcod) expected
      wrap q . ETyLam v (Just k) <$>
-       (upLevel $
-       bindTy k $
+       upLevel (bindTy k $
          checkTerm' e tcod)
 checkTerm0 _ (TForall v Nothing t) =
   error "checkTerm: forall without kind"
 checkTerm0 e (TForall v (Just k) t) =
   ETyLam v (Just k) <$>
-    (upLevel $
-     bindTy k $
+    upLevel (bindTy k $
        checkTerm (shiftN 0 1 e) t)
 checkTerm0 e0@(EPrLam p e) expected =
   do tcod <- expectedGoal "cod"
@@ -125,8 +123,7 @@ checkTerm0 e0@(EExLam xs _ y mt m) expected
        q <- expectT e0 (foldr (uncurry TExists) tdom xs' `funTy` tcod) expected
        (existentials, (assumed, tdom')) <- second existsQuals . existsBinders <$> flatten tdom
        wrap q . EExLam (xs' ++ existentials) assumed y Nothing <$>
-         (upLevel $
-          bindTys (xs' ++ existentials) $
+         upLevel (bindTys (xs' ++ existentials) $
           assumes assumed $
           bind y tdom' $
           checkTerm (shiftN 0 (length existentials) m) (shiftN 0 (length xs' + length existentials) tcod))
@@ -137,8 +134,7 @@ checkTerm0 e0@(EExLam xs _ y mt m) expected
        q <- expectT e0 (tdom `funTy` tcod) expected
        (ys, (assumed, tdom')) <- second existsQuals . existsBinders <$> flatten tdom
        wrap q . EExLam (xs' ++ drop (length xs') ys) assumed y Nothing <$>
-         (upLevel $
-          bindTys (xs' ++ drop (length xs') ys) $
+         upLevel (bindTys (xs' ++ drop (length xs') ys) $
           assumes assumed $
           bind y tdom' $
           checkTerm (shiftN 0 (length ys - length xs') m) (shiftN 0 (length ys) tcod))
@@ -166,7 +162,7 @@ checkTerm0 e0@(EInst e is) expected =
      wrapInst expected $ \expected ->
        EInst <$> checkTerm e (TInst is' expected) <*> pure is'
   where checkInsts :: Insts -> CheckM Insts
-        checkInsts is    = mapM checkInst is
+        checkInsts = mapM checkInst
         checkInst :: Inst -> CheckM Inst
         checkInst (TyArg t) =
           do k <- kindGoal "k"
@@ -258,8 +254,7 @@ checkTerm0 e@(EConst c) expected =
                TForall "f" (Just (KFun k KType)) $
                TForall "z" (Just (KRow k)) $
                  TSing (TVar 1 ["f", ""]) `funTy`
-                 (TForall "l" (Just KLabel) $
-                  TForall "t" (Just k) $
+                 TForall "l" (Just KLabel) (TForall "t" (Just k) $
                     PLeq (TRow [TLabeled (TVar 1 ["l", ""]) (TVar 0 ["t", ""])]) (TVar 2 ["z", ""]) `TThen`
                      TSing (TVar 1 ["l", ""]) `funTy`
                      TApp (TVar 3 ["f", ""]) (TVar 0 ["t", ""])) `funTy`
@@ -272,8 +267,7 @@ checkTerm0 e@(EConst c) expected =
                TForall "z" (Just (KRow k)) $
                TForall "t" (Just KType) $
                  TSing (TVar 2 ["f",""]) `funTy`
-                 (TForall "l" (Just KLabel) $
-                  TForall "u" (Just k) $
+                 TForall "l" (Just KLabel) (TForall "u" (Just k) $
                     PLeq (TRow [TLabeled (TVar 1 ["l",""]) (TVar 0 ["u",""])]) (TVar 3 ["z",""]) `TThen`
                     TSing (TVar 1 ["l",""]) `funTy`
                     TApp (TVar 4 ["f",""]) (TVar 0 ["u",""]) `funTy`
@@ -289,8 +283,7 @@ checkTerm0 e@(EConst c) expected =
                TForall "t" (Just KType) $
                  PFold (TVar 1 ["r",""]) `TThen`
                  TSing (TVar 2 ["f", ""]) `funTy`
-                 (TForall "l" (Just KLabel) $
-                  TForall "u" (Just k) $
+                 TForall "l" (Just KLabel) (TForall "u" (Just k) $
                      PLeq (TRow [TLabeled (TVar 1 ["l",""]) (TVar 0 ["u",""])]) (TVar 3 ["z",""]) `TThen`
                      TSing (TVar 1 ["l",""]) `funTy` (TVar 4 ["f", ""] `TApp` TVar 0 ["u",""]) `funTy` TVar 2 ["t",""]) `funTy`
                  (TVar 0 ["t",""] `funTy` TVar 0 ["t",""] `funTy` TVar 0 ["t",""]) `funTy`
@@ -301,7 +294,7 @@ checkTerm0 e@(EConst c) expected =
         constType CFix =
           do let a = TVar 0 ["a",""]
              return (TForall "a" (Just KType) $
-                      (a `funTy` a) `funTy` a) where
+                      (a `funTy` a) `funTy` a)
 
         constType CStringCat =
           return (TString `funTy` TString `funTy` TString)
@@ -345,9 +338,8 @@ checkTerm0 e0@(EHole s) expected =
      tell (TCOut [] [(s, expected, tcin)])
      return e0
 checkTerm0 (ECast {}) _ = error "internal: attempting to type check cast expression"
-checkTerm0 e0@((EInfix ss)) expected = error $ "internal: infix expression `" <> concatMap show ss <> "` should have been been desugared before type-checking."
 
-generalize :: Bool -> Term -> CheckM (Term, Ty)
+generalize :: Bool -> Term DeOpped -> CheckM (Term DeOpped, Ty)
 generalize topLevel e =
   do tcin <- ask
      (level, t, e', remaining, psThere) <-
@@ -380,7 +372,7 @@ generalize topLevel e =
         splitProblems level [] = return ([], [])
         splitProblems level (pr@(tcin, p, _) : prs) =
           do (here, there) <- splitProblems level prs
-             prUvars <- union <$> (foldr union [] <$> mapM (uvars level . fst) (pctxt tcin)) <*> uvars level p
+             prUvars <- (union . foldr union [] <$> mapM (uvars level . fst) (pctxt tcin)) <*> uvars level p
              if null prUvars
              then return (here, pr : there)
              else return (pr : here, there)
@@ -409,7 +401,7 @@ generalize topLevel e =
                 generalize v i = writeRef v (Just (VVar (n - i)))
 
         fixInsts :: Ty -> CheckM ()
-        fixInsts t = everywhereM (mkM fixInst) t >> return () where
+        fixInsts t = void (everywhereM (mkM fixInst) t) where
           fixInst :: Ty -> CheckM Ty
           fixInst t@(TUnif v) =
             do mu <- readRef (goalRef (uvGoal v))
@@ -424,7 +416,7 @@ generalize topLevel e =
                  _       -> return t
           fixInst t = return t
 
-        buildFinal :: [String] -> [UVar] -> [(Pred, IORef (Maybe Evid))] -> Term -> Ty -> (Term, Ty)
+        buildFinal :: [String] -> [UVar] -> [(Pred, IORef (Maybe Evid))] -> Term DeOpped -> Ty -> (Term DeOpped, Ty)
         buildFinal names ts ps e t =
           (tyLams ts names (prLams ps e), quantifiers ts names (qualifiers ps t))
           where quantifiers [] _ t              = t
@@ -438,7 +430,7 @@ generalize topLevel e =
                 prLams [] e            = e
                 prLams ((p, _) : ps) e = EPrLam p (prLams ps e)
 
-checkTop :: Term -> Maybe Ty -> CheckM (Term, Ty)
+checkTop :: Term DeOpped -> Maybe Ty -> CheckM (Term DeOpped, Ty)
 checkTop m (Just t) =
   do trace $ "Begin type checking: " ++ renderString (ppr m)
      m' <- checkTerm m t

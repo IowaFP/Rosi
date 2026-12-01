@@ -7,10 +7,11 @@ import Data.Maybe
 
 import Checker.Monad
 import Checker.Utils
-import Printer
+import Printer ()
 import Syntax
 
 import GHC.Stack
+import Control.Monad (mapAndUnzipM)
 
 normalize' :: (HasCallStack, MonadCheck m) => [Eqn] -> Ty -> m (Ty, Evid)
 normalize' eqns t =
@@ -92,12 +93,12 @@ normalize eqns (TLabeled tl te) =
      (te', qe) <- normalize eqns te
      return (TLabeled tl' te', VEqLabeled ql qe)
 normalize eqns (TRow ts) =
-  do (ts', qs) <- unzip <$> mapM (normalize eqns) ts
+  do (ts', qs) <- mapAndUnzipM (normalize eqns) ts
      case mapM splitConcreteLabel ts' of
        Just ps ->
          let ps' = sortOn (fst . fst) (zip ps qs)
              is  = [fromJust (elemIndex i (map (fst . fst) ps')) | i <- map fst ps] in
-         return (TRow (map (uncurry (TLabeled . TLab)) (map fst ps')), VEqRowPermute is `VEqTrans` VEqRow (map snd ps'))
+         return (TRow (map (uncurry (TLabeled . TLab) . fst) ps'), VEqRowPermute is `VEqTrans` VEqRow (map snd ps'))
        Nothing ->
          return (TRow ts', VEqRow qs)
 normalize eqns (TConApp Sigma z) =
@@ -168,7 +169,7 @@ normalize eqns (TExistsP p t) =
 normalize eqns t = return (t, VEqRefl)
 
 normalizeP :: MonadCheck m => [Eqn] -> Pred -> m Pred -- no evidence structure for predicate equality yet soooo....
-normalizeP eqns (PLeq x y)    = PLeq <$> (fst <$> normalize eqns x) <*> (fst <$> normalize eqns y)
-normalizeP eqns (PPlus x y z) = PPlus <$> (fst <$> normalize eqns x) <*> (fst <$> normalize eqns y) <*> (fst <$> normalize eqns z)
-normalizeP eqns (PEq t u)     = PEq <$> (fst <$> normalize' eqns t) <*> (fst <$> normalize' eqns u)
-normalizeP eqns (PFold z)     = PFold <$> (fst <$> normalize' eqns z)
+normalizeP eqns (PLeq x y)    = (PLeq . fst <$> normalize eqns x) <*> (fst <$> normalize eqns y)
+normalizeP eqns (PPlus x y z) = (PPlus . fst <$> normalize eqns x) <*> (fst <$> normalize eqns y) <*> (fst <$> normalize eqns z)
+normalizeP eqns (PEq t u)     = (PEq . fst <$> normalize' eqns t) <*> (fst <$> normalize' eqns u)
+normalizeP eqns (PFold z)     = PFold . fst <$> normalize' eqns z

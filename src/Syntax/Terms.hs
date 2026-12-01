@@ -4,6 +4,7 @@ import Data.Generics hiding (Fixity (..), GT, TyCon)
 
 import Syntax.Common
 import Syntax.Types
+import Data.List
 
 --------------------------------------------------------------------------------
 -- Terms
@@ -11,67 +12,94 @@ import Syntax.Types
 
 data Const =
     CPrj | CConcat | CInj | CBranch | CSyn | CAna | CFold | CFix | CStringCat | CStringEq
-    deriving (Data, Eq, Show, Typeable)
+    deriving (Eq, Show, Typeable)
     -- TODO: can treat syn and ana as constants? is currently parse magic to insert identity function as default argument...
     -- TODO: can treat label and unlabel as constants with provided type argument?
 
 data Binder =
     PatternVar String
   | PatternRecord [(String, Binder)]
-  deriving (Data, Eq, Show)
+  deriving (Eq, Show)
 
-data Term where
-  EVar :: Int -> QName -> Term
-  ELam :: Binder -> (Maybe Ty) -> Term -> Term
-  EApp :: Term -> Term -> Term
-  ETyLam :: String -> (Maybe Kind) -> Term -> Term
-  EPrLam :: Pred -> Term -> Term
+data Stage = Parsed | DeOpped
+  deriving (Eq, Show, Typeable)
+
+
+data Term (s :: Stage) where
+  EVar :: Int -> QName -> Term s
+  ELam :: Binder -> (Maybe Ty) -> Term s -> Term s
+  EApp :: Term s -> Term s -> Term s
+  ETyLam :: String -> (Maybe Kind) -> Term s -> Term s
+  EPrLam :: Pred -> Term s -> Term s
   EExLam :: [(String, Maybe Kind)] ->
               [Pred] ->
               String ->
               (Maybe Ty) ->
-              Term ->
-              Term
-  EInst :: Term -> Insts -> Term
-  ESing :: Ty -> Term
-  ELabel :: (Maybe TyCon) -> Term -> Term -> Term
-  EUnlabel :: (Maybe TyCon) -> Term -> Term -> Term
-  EConst :: Const -> Term
-  EInfix :: [EInfixToken] -> Term
-  ELet :: Binder -> Term -> Term -> Term
-  ECast :: Term -> Evid -> Term
-  ETyped :: Term -> Ty -> Term
-  EStringLit :: String -> Term
-  EHole :: String -> Term
-  deriving (Data, Eq, Show, Typeable)
+              Term s ->
+              Term s
+  EInst :: Term s -> Insts -> Term s
+  ESing :: Ty -> Term s
+  ELabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
+  EUnlabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
+  EConst :: Const -> Term s
+  -- TODO: does this work?
+  -- EInfix :: HasInfix s => [EInfixToken s] -> Term s
+  EInfix :: [EInfixToken Parsed] -> Term Parsed
+  ELet :: Binder -> Term s -> Term s -> Term s
+  ECast :: Term s -> Evid -> Term s
+  ETyped :: Term s -> Ty -> Term s
+  EStringLit :: String -> Term s
+  EHole :: String -> Term s
+  deriving (Typeable)
 
-data EInfixToken = Operator EOp | Operand AppTerm
-  deriving (Data, Eq, Show)
+-- class HasInfix (s :: Stage)
+-- instance HasInfix Parsed
+
+deriving instance Eq (Term Parsed)
+deriving instance Eq (Term DeOpped)
+
+deriving instance Show (Term Parsed)
+deriving instance Show (Term DeOpped)
+
+data EInfixToken s = Operator EOp | Operand (AppTerm s)
+
+deriving instance (Eq (EInfixToken Parsed))
+deriving instance (Eq (EInfixToken DeOpped))
+
+deriving instance (Show (EInfixToken Parsed))
+deriving instance (Show (EInfixToken DeOpped))
+
 
 instance Ord EOp where
   compare (Op _ _ (Just f1)) (Op _ _ (Just f2)) = compare f1 f2
   compare l r                                   = error $ "internal: tried to compare EInfixTokens which are not operators" ++ show l ++ ", " ++ show r
 
-explicitApp :: EInfixToken
+explicitApp :: EInfixToken s
 explicitApp = Operator $ Op (-1) ["__Apply"] (Just (Fixity InfixL 10))
 
-buildSel :: Term -> Term -> Term
+buildSel :: Term s -> Term s -> Term s
 buildSel x = EApp (EApp (EVar (-1) (reverse ["Ro", "Base", "sel"])) x)
 
-buildDeepSel  :: Term -> [Term] -> Term
+buildDeepSel  :: Term s -> [Term s] -> Term s
 buildDeepSel = foldl buildSel
 
-labelFromString :: String -> Term
+labelFromString :: String -> Term s
 labelFromString = ESing . TLab
 
 
 data EOp = Op Int QName (Maybe Fixity)
-  deriving (Data, Eq, Show)
+  deriving (Eq, Show)
 
-data AppTerm = AType Ty | ATerm Term
-  deriving (Data, Eq, Show)
+data AppTerm s = AType Ty | ATerm (Term s)
 
-hasHoles :: Term -> Bool
+deriving instance (Eq (AppTerm Parsed))
+deriving instance (Eq (AppTerm DeOpped))
+
+deriving instance (Show (AppTerm Parsed))
+deriving instance (Show (AppTerm DeOpped))
+
+
+hasHoles :: Term s -> Bool
 hasHoles (EHole {})         = True
 hasHoles (ELam _ _ e)       = hasHoles e
 hasHoles (EApp f e)         = hasHoles f || hasHoles e
@@ -90,9 +118,39 @@ hasHoles _                  = False -- covers: EVar, ESing, EConst
 -- Programs
 --------------------------------------------------------------------------------
 
-newtype Program = Prog ([String], [Decl])
-  deriving (Data, Eq, Show)
+newtype Program s = Prog ([String], [Decl s])
 
-data Decl = TyDecl QName Kind Ty | TmDecl QName (Maybe Ty) Term (Maybe Fixity)
-  deriving (Data, Eq, Show)
+deriving instance (Eq (Program Parsed))
+deriving instance (Eq (Program DeOpped))
 
+deriving instance (Show (Program Parsed))
+deriving instance (Show (Program DeOpped))
+
+
+data Decl s = TyDecl QName Kind Ty | TmDecl QName (Maybe Ty) (Term s) (Maybe Fixity)
+
+deriving instance (Eq (Decl Parsed))
+deriving instance (Eq (Decl DeOpped))
+
+
+deriving instance (Show (Decl Parsed))
+deriving instance (Show (Decl DeOpped))
+
+
+data Stage' = Pre | Post
+
+data Term' (s :: Stage') where
+  VarP :: String -> Term' Pre
+  Var  :: Int -> Term' Post
+  LamP :: String -> Term' Pre -> Term' Pre
+  Lam  :: Term' Post -> Term' Post
+  App  :: Term' s -> Term' s -> Term' s
+
+deBruijn :: Term' Pre -> Maybe (Term' Post)
+deBruijn = go [] where
+  go :: [String] -> Term' Pre -> Maybe (Term' Post)
+  go h (VarP s)   = Var <$> elemIndex s h
+  go h (LamP s m) = Lam <$> go (s : h) m
+  go h (App m n)  = App <$> go h m <*> go h n
+
+  
