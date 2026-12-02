@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 module Syntax.Terms where
 
 import Data.Generics hiding (Fixity (..), GT, TyCon)
@@ -5,6 +6,8 @@ import Data.Generics hiding (Fixity (..), GT, TyCon)
 import Syntax.Common
 import Syntax.Types
 import Data.List
+import GHC.TypeLits (TypeError, ErrorMessage (Text))
+import Data.Kind (Constraint)
 
 --------------------------------------------------------------------------------
 -- Terms
@@ -42,9 +45,7 @@ data Term (s :: Stage) where
   ELabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
   EUnlabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
   EConst :: Const -> Term s
-  -- TODO: does this work?
-  -- EInfix :: HasInfix s => [EInfixToken s] -> Term s
-  EInfix :: [EInfixToken Parsed] -> Term Parsed
+  EInfix :: (HasInfix s) => [EInfixToken s] -> Term s
   ELet :: Binder -> Term s -> Term s -> Term s
   ECast :: Term s -> Evid -> Term s
   ETyped :: Term s -> Ty -> Term s
@@ -54,6 +55,10 @@ data Term (s :: Stage) where
 
 -- class HasInfix (s :: Stage)
 -- instance HasInfix Parsed
+
+type family HasInfix s :: Constraint where
+  HasInfix Parsed = ()
+  HasInfix s = TypeError ('Text "")
 
 deriving instance Eq (Term Parsed)
 deriving instance Eq (Term DeOpped)

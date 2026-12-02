@@ -261,7 +261,7 @@ instance Printable EOp where
                              else ppre (stringFromQName qn)
 
 instance Printable Binder where
-  ppr (PatternVar s) = ppre s
+  ppr (PatternVar s)         = ppre s
   ppr (PatternRecord fields) = "TODO"
 
 
@@ -270,7 +270,7 @@ instance Printable (AppTerm s) where
   ppr (AType t) = "@" <> ppr t
   ppr (ATerm t) = ppr t
 
-instance Printable (Inst) where
+instance Printable Inst where
   ppr (TyArg t)  = "@" <> parens (ppr t)
   ppr (PrArg _)  = mempty
   ppr (TyPack t) = "@!" <> parens (ppr t)
