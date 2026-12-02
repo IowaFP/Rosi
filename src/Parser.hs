@@ -4,7 +4,7 @@ module Parser where
 
 import Prelude                    hiding (pi)
 
-import Syntax hiding (label)
+import Syntax                     hiding (label)
 
 
 import Control.Monad              (when)
@@ -22,7 +22,7 @@ import System.IO                  (hPutStrLn, stderr)
 
 import Data.Char                  (isAlphaNum)
 import Data.Functor               (void, ($>))
-import Text.Megaparsec hiding (State, label)
+import Text.Megaparsec            hiding (State, label)
 
 import Text.Megaparsec.Char
 import Text.Megaparsec.Char.Lexer qualified as P
@@ -378,6 +378,8 @@ labeledTy =
      u <- ty
      return [TLabeled l u | l <- ls]
 
+maybeTypeAnnotation = optional (colon >> ty)
+
 tcon = choice [ ordered pi Pi
               , ordered sigma Sigma
               , mu >> return (TConApp (Mu Unexpanded)) ] where
@@ -424,7 +426,7 @@ existentialBinder :: Parser ([(String, Maybe Kind)], String, Maybe Ty)
 existentialBinder =
   do xs <- concat <$> many existentialTyVars
      y  <- lexeme identifier
-     t  <- optional (colon >> ty)
+     t  <- maybeTypeAnnotation
      return (xs, y, t)
   where
     existentialTyVars =
@@ -482,7 +484,7 @@ term = prefixes typedTerm where
          <|>
            do symbol "let"
               x <- lexeme bindingPattern
-              mty <- optional $ symbol ":" >> ty
+              mty <- maybeTypeAnnotation
               symbol "="
               t <- term
               symbol "in"
@@ -510,32 +512,30 @@ term = prefixes typedTerm where
   branchTerm = chainl1 caseTerm $ choice [op "++" (ebinary CConcat) , op "|" (ebinary CBranch)]
 
   caseTerm =
-        do p <- try (pattern <* arrow)
-           buildCase p <$> caseTerm
+    try (do k <- caseHead
+            p <- pattern
+            arrow
+            buildCase k p <$> caseTerm)
     <|> do try (symbol "otherwise" >> arrow)
            EApp (EVar (-1) (reverse ["Ro", "Base", "otherwise"])) <$> caseTerm
     <|> composeTerm
     where
+    caseHead = choice [ labelFromString <$> lidentifier
+                      , EVar (-1) <$> qidentifier ]
+                      <* symbol ":"
     pattern =
-      do k <- choice [ labelFromString <$> lidentifier
-                     , EVar (-1) <$> qidentifier ]
-         symbol ":"
-         x <- choice [ do x <- lexeme termIdentifier
-                          return (ELam (PatternVar x) Nothing)
+         choice [ try $ ELam <$> bindingPattern <*> maybeTypeAnnotation
+                , try $
+                    parens $ do x <- lexeme termIdentifier
+                                t <- colon >> ty
+                                return (ELam (PatternVar x) (Just t))
 
-                     , try $
-                       parens $ do x <- lexeme termIdentifier
-                                   t <- colon >> ty
-                                   return (ELam (PatternVar x) (Just t))
-
-                     , parens $
-                       do (xs, y, mty) <- lexeme existentialBinder
-                          return (EExLam xs [] y mty) ]
-
-         return (k, x)
+                , parens $
+                  do (xs, y, mty) <- lexeme existentialBinder
+                     return (EExLam xs [] y mty) ]
 
     -- case ,k (\,x. ,t)
-    buildCase (k, lam) t =
+    buildCase k lam t =
       EApp
         (EApp (EVar (-1) (reverse ["Ro", "Base", "case"]))
               k)
@@ -588,7 +588,9 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
   sing x = [x]
 
   selection =
-    do x <- EVar (-1) <$> qidentifier
+    do x <- choice [ EVar (-1) <$> try qidentifier
+                   , EVar (-1) . singleton <$> termIdentifier
+                   ]
        xs <- many $ do char '.'
                        choice [ labelFromString <$> lidentifier
                               , EVar (-1) . sing <$> identifier]
@@ -599,7 +601,6 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
                        choice [ labelFromString <$> lidentifier
                               , EVar (-1) . sing <$> identifier]
        return (ELam (PatternVar "$x") Nothing (foldl buildSel (EVar (-1) ["$x"]) xs))
-
 
   aterm :: Parser (Term Parsed)
   aterm = choice [ EConst <$> constant
@@ -633,7 +634,7 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
 
   labeledTerm :: Term Parsed -> Maybe (Term Parsed)
   labeledTerm t@(ELabel {}) = Just t
-  labeledTerm _                = Nothing
+  labeledTerm _             = Nothing
 
   buildNumber :: Int -> Term Parsed
   buildNumber 0 = EVar (-1) (reverse ["Data", "Nat", "Zero"])

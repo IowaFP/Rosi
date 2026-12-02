@@ -52,7 +52,7 @@ desugarLamPattern x@(PatternVar _)       = ELam x
 desugarLamPattern (PatternRecord fields) = \mty -> ELam (PatternVar recordStr) mty . desugarPatternFields fields
 
 desugarLetPattern :: Binder -> (Term s -> Term s -> Term s)
-desugarLetPattern x@(PatternVar _) = ELet x
+desugarLetPattern x@(PatternVar _)       = ELet x
 desugarLetPattern (PatternRecord fields) = \vt -> ELet (PatternVar recordStr) vt . desugarPatternFields fields
 
 desugarPatternFields :: [(String, Binder)] -> (Term s -> Term s)

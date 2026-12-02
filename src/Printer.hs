@@ -270,6 +270,18 @@ instance Printable (AppTerm s) where
   ppr (AType t) = "@" <> ppr t
   ppr (ATerm t) = ppr t
 
+instance Printable (Inst) where
+  ppr (TyArg t)  = "@" <> parens (ppr t)
+  ppr (PrArg _)  = mempty
+  ppr (TyPack t) = "@!" <> parens (ppr t)
+  ppr (PrPack _) = mempty
+  ppr (Unknown n (Goal (s, r))) =
+    do  minst <- liftIO $ readIORef r
+        case minst of
+            Nothing -> ppre s
+            Just is -> sep (punctuate "," (map ppr is))
+
+
 instance Printable (Term s) where
   -- Special case for Nat
   ppr t | Just n <- fromPeano t =  ppre (show n)
@@ -288,16 +300,7 @@ instance Printable (Term s) where
   ppr (EApp (EApp (EInst (EVar _ ["sel","Base","Ro"]) _) obj) l) = ppr obj <> "." <> ppr l
   ppr (EApp m n) = with 4 $ fillSep [ppr m, at 5 (ppr n)]
   ppr m@(ETyLam {}) = with 0 $ collectBinders m
-  ppr (EInst m is) = with 4 $ ppr m <+> brackets (sep (punctuate "," (map pprI is))) where
-    pprI (TyArg t)  = "@" <> parens (ppr t)
-    pprI (PrArg _)  = mempty
-    pprI (TyPack t) = "@!" <> parens (ppr t)
-    pprI (PrPack _) = mempty
-    pprI (Unknown n (Goal (s, r))) =
-      do minst <- liftIO $ readIORef r
-         case minst of
-           Nothing -> ppre s
-           Just is -> sep (punctuate "," (map pprI is))
+  ppr (EInst m is) = with 4 $ ppr m <+> brackets (sep (punctuate "," (map ppr is)))
   ppr (ESing t) = "#" <> at 4 (ppr t)
   ppr (ELabel Nothing l m) = with 3 (fillSep [ppr l <+> ":=", at 3 (ppr m)])
   ppr (ELabel (Just k) l m) = with 3 (fillSep [ppr l <+> ":=" <> ppr k, at 3 (ppr m)])
