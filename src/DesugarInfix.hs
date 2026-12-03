@@ -8,19 +8,22 @@ module DesugarInfix where
 import Data.List (intercalate)
 import Errors
 import Printer   (Printable, renderPretty)
-import Syntax
+import Syntax.Terms
+import Syntax.Types
 import Data.Kind (Type)
+import Syntax.Common
 
 class DesugarInfix (a :: Stage -> Type) where
-  desugarInfix :: a Parsed -> Either Error (a DeOpped)
+  desugarInfix :: a DePatterned -> Either Error (a DeOpped)
 
 defaultFixity = Fixity InfixL 9
 
-instance DesugarInfix Term where
+instance DesugarInfix Binder where
+  desugarInfix (PatternVar x) = return (PatternVar x)
 
-  desugarInfix :: Term Parsed -> Either Error (Term DeOpped)
+instance DesugarInfix Term where
   desugarInfix (EVar n qname)       = return $ EVar n qname
-  desugarInfix (ELam x ty tm)       = ELam x ty <$> desugarInfix tm
+  desugarInfix (ELam x mty tm)      = (`ELam` mty) <$> desugarInfix x <*> desugarInfix tm
   desugarInfix (EApp ft xt)         = EApp <$> desugarInfix ft <*> desugarInfix xt
 
   desugarInfix (ETyLam s k tm )     = ETyLam s k <$> desugarInfix tm
@@ -34,7 +37,7 @@ instance DesugarInfix Term where
 
   desugarInfix (EConst c)           = return $ EConst c
 
-  desugarInfix (ELet x vt et)       = ELet x <$> desugarInfix vt <*> desugarInfix et
+  desugarInfix (ELet (PatternVar x) vt et)       = ELet (PatternVar x) <$> desugarInfix vt <*> desugarInfix et
   desugarInfix (ECast tm evid)      = (`ECast` evid) <$> desugarInfix tm
   desugarInfix (ETyped tm ty)       = (`ETyped` ty) <$> desugarInfix tm
 

@@ -124,7 +124,7 @@ main = do setLocaleEncoding utf8
           when (doShowProgress flags) $
             hSetBuffering stderr NoBuffering
           decls <- parseChasing (imports flags) (inputs flags)
-          dePatterned <- reportErrors flags $ desugarPatterns decls
+          dePatterned <- reportErrors flags $ mapM desugarPatterns decls
           scoped <- reportErrors flags $ runScopeM $ scopeProg dePatterned
           deOpped <- reportErrors flags $ mapM desugarInfix scoped
           checked <- goCheck flags [] [] [] deOpped

@@ -136,7 +136,7 @@ block p =
 
 {-------------------------------------------------------------------------------
 
-Binder should be provided in *source* order. That is, if you have
+Binder Parsedhould be provided in *source* order. That is, if you have
 
 
      x y z. M
@@ -437,7 +437,7 @@ existentialBinder =
                       return (map (, Just k) xs)
         ]
 
-fieldBinder :: Parser (String, Binder)
+fieldBinder :: Parser (String, Binder Parsed)
 fieldBinder =
     do l <- lexeme lidentifier
        lexeme (void labels)
@@ -445,7 +445,7 @@ fieldBinder =
        return (l, innerPattern)
 
 
-bindingPattern :: Parser Binder
+bindingPattern :: Parser (Binder Parsed)
 bindingPattern = choice [ PatternVar <$> try (lexeme termIdentifier)
                                               , PatternRecord <$> try (parens (commaSep fieldBinder))
                                               ]

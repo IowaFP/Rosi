@@ -104,7 +104,6 @@ checkTerm0 e@(EVar i v) expected =
 checkTerm0 (ELam v Nothing e) expected =
   do tdom <- typeGoal "dom"
      checkTerm0 (ELam v (Just tdom) e) expected
-checkTerm0 (ELam v@(PatternRecord {}) _ _) _ = error "unexpected PatternRecord after desugaring"
 checkTerm0 e0@(ELam (PatternVar v) (Just t) e) expected =
   do tcod <- expectedGoal "cod"
      t' <- fst <$> (normalize' [] =<< toCheckM (checkTy' e0 t KType))
@@ -328,7 +327,6 @@ checkTerm0 e0@(ELet (PatternVar x) e f) expected =
 
     assumes [] m       = m
     assumes (p : ps) m = assume p (assumes ps m)
-checkTerm0 __@(ELet (PatternRecord _) _ _) _ = error "unexpected record pattern after desugaring"
 checkTerm0 e0@(EStringLit _) expected =
   wrapInst expected $ \expected ->
     do expectT e0 TString expected

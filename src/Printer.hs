@@ -260,7 +260,7 @@ instance Printable EOp where
                              then ppre (stringFromQName qn) <> "@" <> ppre i
                              else ppre (stringFromQName qn)
 
-instance Printable Binder where
+instance Printable (Binder s) where
   ppr (PatternVar s)         = ppre s
   ppr (PatternRecord fields) = "TODO"
 

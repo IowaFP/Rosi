@@ -8,6 +8,7 @@ import Syntax.Types
 import Data.List
 import GHC.TypeLits (TypeError, ErrorMessage (Text))
 import Data.Kind (Constraint)
+import GHC.TypeError (ErrorMessage(ShowType, (:<>:)))
 
 --------------------------------------------------------------------------------
 -- Terms
@@ -19,18 +20,29 @@ data Const =
     -- TODO: can treat syn and ana as constants? is currently parse magic to insert identity function as default argument...
     -- TODO: can treat label and unlabel as constants with provided type argument?
 
-data Binder =
-    PatternVar String
-  | PatternRecord [(String, Binder)]
-  deriving (Eq, Show)
+type family HasInfix s :: Constraint where
+  HasInfix Parsed = ()
+  HasInfix DePatterned = ()
+  HasInfix s = TypeError ('Text "Infix expressions not expected in compiler stage " ':<>: 'ShowType s)
 
-data Stage = Parsed | DeOpped
+type family HasPatterns s :: Constraint where
+  HasPatterns Parsed = ()
+  HasPatterns s = TypeError ('Text "Binding Patterns not expected in compiler stage " ':<>: 'ShowType s)
+
+data Binder s where
+  PatternVar :: String -> Binder s
+  PatternRecord ::  HasPatterns s => [(String, Binder s)] -> Binder s
+
+deriving instance (Show (Binder s))
+deriving instance (Eq (Binder s))
+
+data Stage = Parsed | DePatterned | DeOpped
   deriving (Eq, Show, Typeable)
 
 
 data Term (s :: Stage) where
   EVar :: Int -> QName -> Term s
-  ELam :: Binder -> (Maybe Ty) -> Term s -> Term s
+  ELam :: Binder s -> (Maybe Ty) -> Term s -> Term s
   EApp :: Term s -> Term s -> Term s
   ETyLam :: String -> (Maybe Kind) -> Term s -> Term s
   EPrLam :: Pred -> Term s -> Term s
@@ -46,19 +58,12 @@ data Term (s :: Stage) where
   EUnlabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
   EConst :: Const -> Term s
   EInfix :: (HasInfix s) => [EInfixToken s] -> Term s
-  ELet :: Binder -> Term s -> Term s -> Term s
+  ELet :: Binder s -> Term s -> Term s -> Term s
   ECast :: Term s -> Evid -> Term s
   ETyped :: Term s -> Ty -> Term s
   EStringLit :: String -> Term s
   EHole :: String -> Term s
   deriving (Typeable)
-
--- class HasInfix (s :: Stage)
--- instance HasInfix Parsed
-
-type family HasInfix s :: Constraint where
-  HasInfix Parsed = ()
-  HasInfix s = TypeError ('Text "")
 
 deriving instance Eq (Term Parsed)
 deriving instance Eq (Term DeOpped)
