@@ -261,38 +261,10 @@ instance HasEvVars Ty where
 instance HasEvVars Insts where
       shiftEV j n = map (shiftEV j n)
 
+-- TODO(tmackinlay): Figure out whether we need to shift inside Insts at all, and if so why not.
 instance HasEvVars Inst where
-  shiftEV j n (TyArg t)  = TyArg $ shiftEV j n t
-  shiftEV j n (PrArg v)  = PrArg $ shiftEV j n v
-  shiftEV j n (TyPack t) = TyPack $ shiftEV j n t
-  shiftEV j n (PrPack v) = PrPack $ shiftEV j n v
-  -- TODO(tmackinlay): Do we need to perform the shift inside the ref? If so how?
+  shiftEV j n (TyArg t)                   = TyArg $ shiftEV j n t
+  shiftEV j n (PrArg v)                   = PrArg $ shiftEV j n v
+  shiftEV j n (TyPack t)                  = TyPack $ shiftEV j n t
+  shiftEV j n (PrPack v)                  = PrPack $ shiftEV j n v
   shiftEV j n i@(Unknown m (Goal (s, r))) = i
-
-instance HasEvVars (EInfixToken Parsed) where
-  shiftEV j n (Operand t)= Operand $ shiftEV j n t
-  shiftEV j n op@(Operator _) = op
-
-instance HasEvVars (AppTerm Parsed) where
-  shiftEV j n (AType ty) = AType $ shiftEV j n ty
-  shiftEV j n (ATerm tm) = ATerm $ shiftEV j n tm
-
-instance HasEvVars (Term Parsed) where
-  shiftEV j n t@(EVar x qname)          = t
-  shiftEV j n t@(EConst c)              = t
-  shiftEV j n t@(EStringLit s)          = t
-  shiftEV j n t@(EHole s)               = t
-  shiftEV j n t@(ELam x mty tm)         = ELam x (fmap (shiftEV j n) mty) (shiftEV j n tm)
-  shiftEV j n t@(EApp ft xt)            = EApp (shiftEV j n ft) (shiftEV j n xt)
-  shiftEV j n t@(ETyLam s k tm)         = ETyLam s k (shiftEV j n tm)
-  shiftEV j n t@(EExLam xs ps y mty m)  = EExLam xs ps y (fmap (shiftEV j n) mty) (shiftEV j n m)
-  shiftEV j n t@(EPrLam p tm)           = EPrLam p $ shiftEV j n tm
-  shiftEV j n t@(EInst tm insts)        = EInst (shiftEV j n tm) (shiftEV j n insts)
-  shiftEV j n t@(ESing ty)              = ESing $ shiftEV j n ty
-  shiftEV j n t@(ELabel tc lt xt)       = ELabel tc (shiftEV j n lt) (shiftEV j n xt)
-  shiftEV j n t@(EUnlabel tc xt lt)     = EUnlabel tc (shiftEV j n xt) (shiftEV j n lt)
-  shiftEV j n t@(ELet x vt et)          = ELet x (shiftEV j n vt) (shiftEV j n et)
-  shiftEV j n t@(ECast tm evid)         = ECast (shiftEV j n tm) (shiftEV j n evid)
-  shiftEV j n t@(ETyped tm ty)          = ETyped (shiftEV j n tm) (shiftEV j n ty)
-  shiftEV j n t@(EInfix _ops)           = EInfix $ map (shiftEV j n) _ops
-
