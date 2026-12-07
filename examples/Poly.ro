@@ -67,6 +67,9 @@ zero s z = z
 suc : Nat -> Nat
 suc n s z = s (n s z)
 
+add : Nat -> Nat -> Nat
+add n m = m suc n
+
 -- let append : {A} → List A → List A → List A    = λ xs ys L n c. xs L (ys L n c) c;
 
 append : forall A. List A -> List A -> List A
@@ -283,6 +286,13 @@ b5 (r : (forall a. a -> (forall b. b -> b)) -> Nat) = r (\x y. y)
 -- PERHAPS COULD SUCCEED? Why doesn't `revapp` push the known type of `id` into
 -- the lambda?
 -- b7 = revapp id (\id. pair (id true) (id zero))
+
+-- End examples from Lionel's work
+
+-- b8 f = add (f zero) (f true)
+
+
+
 
 -- -- C: functions on polymorphic lists
 -- --------------------------------------------------------------------------------
