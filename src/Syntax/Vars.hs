@@ -261,10 +261,10 @@ instance HasEvVars Ty where
 instance HasEvVars Insts where
       shiftEV j n = map (shiftEV j n)
 
--- TODO(tmackinlay): Figure out whether we need to shift inside Insts at all, and if so why not.
 instance HasEvVars Inst where
   shiftEV j n (TyArg t)                   = TyArg $ shiftEV j n t
   shiftEV j n (PrArg v)                   = PrArg $ shiftEV j n v
   shiftEV j n (TyPack t)                  = TyPack $ shiftEV j n t
   shiftEV j n (PrPack v)                  = PrPack $ shiftEV j n v
-  shiftEV j n i@(Unknown m (Goal (s, r))) = i
+  -- TODO: This should store a shift, but we haven't found anywhere this actually causes an error.
+  shiftEV j n i@(Unknown {}) = i
