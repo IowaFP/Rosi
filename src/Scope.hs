@@ -168,10 +168,8 @@ instance HasVars (Term DePatterned) where
     scopeI (Unknown n g) = return (Unknown n g)
   scope e@(EStringLit {}) = return e
   scope e@(EHole {}) = return e
-  -- These shouldn't have been created yet
-  scope EPrLam{} = error "scope: EPrLam"
-  scope ECast{} = error "scope: ETyEqu"
   scope (EInfix s) = EInfix <$> scope s
+
 instance HasVars (Decl DePatterned) where
   scope (TmDecl x Nothing m fx) =
     (TmDecl x Nothing <$> withError (ErrContextTerm m) (scope m)) <*> pure fx

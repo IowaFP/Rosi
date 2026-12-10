@@ -20,7 +20,6 @@ instance DesugarPatterns Term where
 
   desugarPatterns (ETyLam s k tm )     = ETyLam s k <$> desugarPatterns tm
   desugarPatterns (EExLam xs ps y t m) = EExLam xs ps y t <$> desugarPatterns m
-  desugarPatterns (EPrLam p tm)        = EPrLam p <$> desugarPatterns tm
   desugarPatterns (EInst tm insts)     = (`EInst` insts) <$> desugarPatterns tm
 
   desugarPatterns (ESing ty)           = return $ ESing ty
@@ -33,8 +32,6 @@ instance DesugarPatterns Term where
                                             vt' <- desugarPatterns vt
                                             let f =desugarLetPattern x
                                             return $ f vt' et'
-      -- ($ Nothing) <$> desugarPattern x <*> desugarPatterns vt <*> desugarPatterns et
-  desugarPatterns (ECast tm evid)      = (`ECast` evid) <$> desugarPatterns tm
   desugarPatterns (ETyped tm ty)       = (`ETyped` ty) <$> desugarPatterns tm
 
   desugarPatterns (EStringLit s)       = return $ EStringLit s

@@ -28,7 +28,6 @@ instance DesugarInfix Term where
 
   desugarInfix (ETyLam s k tm )     = ETyLam s k <$> desugarInfix tm
   desugarInfix (EExLam xs ps y t m) = EExLam xs ps y t <$> desugarInfix m
-  desugarInfix (EPrLam p tm)        = EPrLam p <$> desugarInfix tm
   desugarInfix (EInst tm insts)     = (`EInst` insts) <$> desugarInfix tm
 
   desugarInfix (ESing ty)           = return $ ESing ty
@@ -38,7 +37,6 @@ instance DesugarInfix Term where
   desugarInfix (EConst c)           = return $ EConst c
 
   desugarInfix (ELet (PatternVar x) vt et)       = ELet (PatternVar x) <$> desugarInfix vt <*> desugarInfix et
-  desugarInfix (ECast tm evid)      = (`ECast` evid) <$> desugarInfix tm
   desugarInfix (ETyped tm ty)       = (`ETyped` ty) <$> desugarInfix tm
 
   desugarInfix (EStringLit s)       = return $ EStringLit s

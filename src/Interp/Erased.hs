@@ -27,8 +27,8 @@ instance Show (Body s) where
   show (Prim _) = "<<prim>>"
 
 data Value
-  = VPrLam Env (Body DeOpped)
-  | VLam Env (Body DeOpped)
+  = VPrLam Env (Body Checked)
+  | VLam Env (Body Checked)
   | VSing (Maybe String)
   | VVariant Int Value (Maybe String)
   | VRecord [Value] [Maybe String]
@@ -135,7 +135,7 @@ es <!> n = included es !! n
 data EValue = VLeq EList | VPlus EList | VEq | VVFold Int
   deriving (Show)
 
-evalB :: Env -> Body DeOpped -> Value
+evalB :: Env -> Body Checked -> Value
 evalB h (Term e) = eval h e
 evalB h (Prim f) = f h
 
@@ -171,7 +171,7 @@ labelFromTy :: Ty -> Maybe String
 labelFromTy (TLab s) = Just s
 labelFromTy _        = Nothing
 
-eval, eval' :: (HasCallStack) => Env -> Term DeOpped -> Value
+eval, eval' :: (HasCallStack) => Env -> Term Checked -> Value
 eval h e =
   trace ("Eval: " ++ renderString (ppr e)) $
   eval' h e

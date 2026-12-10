@@ -20,13 +20,14 @@ import Errors                     qualified as E
 import Printer
 import Syntax
 
+
 assume :: Pred -> CheckM t -> CheckM t
 assume p m =
   do qs <- asks (shiftPC 1 . pctxt)
      ps <- expand qs [(p, VVar 0)]
      local (\env -> env { pctxt = ps }) m
 
-expectT :: Term DeOpped -> Ty -> Ty -> CheckM Evid
+expectT :: Term s -> Ty -> Ty -> CheckM Evid
 expectT m actual expected =
   do trace ("expect (" ++ renderString (ppr actual) ++ ") (" ++ renderString (ppr expected) ++ ")")
      eqns <- asks (pickEqns . pctxt)
@@ -46,17 +47,17 @@ expectT m actual expected =
              [actual'0, expected'0] <- mapM flatten [actual', expected']
              typeError (ErrContextTerm m $ ErrPredMismatch actual0 expected0 actual'0 expected'0)
 
-wrap :: Evid -> Term DeOpped -> Term DeOpped
+wrap :: Evid -> Term Checked -> Term Checked
 wrap VEqRefl t = t
 wrap q t       = ECast t q
 
-checkTerm' :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
+checkTerm' :: Term DeOpped -> Ty -> CheckM (Term Checked)
 checkTerm' e t = checkTerm e =<< flatten t
 
 lookupVar :: Int -> CheckM Ty
 lookupVar i = asks (lookupV i . tctxt)
 
-checkTerm :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
+checkTerm :: Term DeOpped -> Ty -> CheckM (Term Checked)
 checkTerm m t =
   do g <- asks tctxt
      l <- theLevel
@@ -65,13 +66,13 @@ checkTerm m t =
        return $ "checkTerm@" ++ show l ++ " (" ++ renderString (ppr m) ++ ") (" ++ renderString (ppr t') ++ ")"-- ") in (" ++ intercalate "," (map (renderString . ppr) g) ++ ")"
      typeErrorContext (ErrContextTerm m) $ checkTerm0 m t
 
-wrapInst :: Ty -> (Ty -> CheckM (Term DeOpped)) -> CheckM (Term DeOpped)
+wrapInst :: Ty -> (Ty -> CheckM (Term s)) -> CheckM (Term s)
 wrapInst expected k =
   do iv <- newRef Nothing
      name <- fresh "i"
      flip EInst [Unknown 0 (Goal (name, iv))] <$> k (TInst [Unknown 0 (Goal (name, iv))] expected)
 
-checkTerm0 :: Term DeOpped -> Ty -> CheckM (Term DeOpped)
+checkTerm0 :: Term DeOpped -> Ty -> CheckM (Term Checked)
 checkTerm0 (ETyLam v Nothing e) expected =
   do k <- kindGoal "d"
      checkTerm (ETyLam v (Just k) e) expected
@@ -87,11 +88,6 @@ checkTerm0 e (TForall v (Just k) t) =
   ETyLam v (Just k) <$>
     upLevel (bindTy k $
        checkTerm (shiftN 0 1 e) t)
-checkTerm0 e0@(EPrLam p e) expected =
-  do tcod <- expectedGoal "cod"
-     wrapInst expected $ \expected ->
-       do q <- expectT e0 (TThen p tcod) expected
-          wrap q . EPrLam p <$> assume p (checkTerm' e tcod)
 checkTerm0 e (TThen p t) =
   EPrLam p <$> assume p (checkTerm e t)
 checkTerm0 (EVar (-1) x) expected =
@@ -206,7 +202,7 @@ checkTerm0 e@(EConst c) expected =
      t <- constType c
      name <- fresh "i"
      q <- expectT e t (TInst [Unknown 0 (Goal (name, ir))] expected)
-     return (wrap q $ EInst e [Unknown 0 (Goal (name, ir))])
+     return (wrap q $ EInst (coerceStage e) [Unknown 0 (Goal (name, ir))])
   where -- This is necessary because I don't yet support kind polymorphism, so I can't express the
         -- types of the constants directly
         constType CPrj =
@@ -330,14 +326,13 @@ checkTerm0 e0@(ELet (PatternVar x) e f) expected =
 checkTerm0 e0@(EStringLit _) expected =
   wrapInst expected $ \expected ->
     do expectT e0 TString expected
-       return e0
+       return $ coerceStage e0
 checkTerm0 e0@(EHole s) expected =
   do tcin <- ask
      tell (TCOut [] [(s, expected, tcin)])
-     return e0
-checkTerm0 (ECast {}) _ = error "internal: attempting to type check cast expression"
+     return $ coerceStage e0
 
-generalize :: Bool -> Term DeOpped -> CheckM (Term DeOpped, Ty)
+generalize :: Bool -> Term DeOpped -> CheckM (Term Checked, Ty)
 generalize topLevel e =
   do tcin <- ask
      (level, t, e', remaining, psThere) <-
@@ -414,7 +409,7 @@ generalize topLevel e =
                  _       -> return t
           fixInst t = return t
 
-        buildFinal :: [String] -> [UVar] -> [(Pred, IORef (Maybe Evid))] -> Term DeOpped -> Ty -> (Term DeOpped, Ty)
+        buildFinal :: [String] -> [UVar] -> [(Pred, IORef (Maybe Evid))] -> Term Checked -> Ty -> (Term Checked, Ty)
         buildFinal names ts ps e t =
           (tyLams ts names (prLams ps e), quantifiers ts names (qualifiers ps t))
           where quantifiers [] _ t              = t
@@ -425,10 +420,12 @@ generalize topLevel e =
                 tyLams [] _ e              = e
                 tyLams (u : us) (b : bs) e = ETyLam b (Just (uvKind u)) (tyLams us bs e)
                 tyLams _ _ _=              error "misaligned variable and uvar lists"
-                prLams [] e            = e
-                prLams ((p, _) : ps) e = EPrLam p (prLams ps e)
 
-checkTop :: Term DeOpped -> Maybe Ty -> CheckM (Term DeOpped, Ty)
+prLams :: [(Pred, IORef (Maybe Evid))] -> Term Checked -> Term Checked
+prLams ((p, _) : ps) e = EPrLam p (prLams ps e)
+prLams [] e            = e
+
+checkTop :: Term DeOpped -> Maybe Ty -> CheckM (Term Checked, Ty)
 checkTop m (Just t) =
   do trace $ "Begin type checking: " ++ renderString (ppr m)
      m' <- checkTerm m t

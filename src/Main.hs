@@ -135,14 +135,14 @@ main = do setLocaleEncoding utf8
           sequence_ [putStrLn $ stringFromQName x ++ " = " ++ show v | (x, v) <- output]
           when (printOkay flags) $ putStrLn "okay"
   where
-    goCheck :: Flags -> KCtxt -> PCtxt -> TCtxt -> [Decl DeOpped] -> IO [(QName, Ty, [Pred], Term DeOpped)]
+    goCheck :: Flags -> KCtxt -> PCtxt -> TCtxt -> [Decl DeOpped] -> IO [(QName, Ty, [Pred], Term Checked)]
     goCheck flags _ _ _ [] =
       do when (doShowProgress flags) $ hPutStr stderr ('\r' : replicate 80 ' ' ++ "\r")
          return []
     goCheck flags d p g (TyDecl x k t : ds) =
       do t' <- flatten . fst =<< reportErrors flags =<< runCheckM' d p g (typeErrorContext (ErrContextDefn x . ErrContextType t) $ toCheckM (implicitConstraints True t k))
            -- Shouldn't be any holes in types...
-         goCheck flags (KBDefn k t' : d) p g ds
+         goCheck flags (KBDefn { kbKind = k, kbDefn = t' } : d) p g ds
     goCheck flags d p g (TmDecl v mt te _ : ds) =
       do when (doShowProgress flags) $
            let s = intercalate "." (reverse v)
@@ -170,7 +170,7 @@ main = do setLocaleEncoding utf8
            TExistsP {} -> unpackExistential
            _           -> ((v, ty', [], te'') :) <$> goCheck flags d p ((v, ty') : g) ds
 
-    goEvalE :: Env -> [(QName, Ty, [Pred], Term DeOpped)] -> IO [(QName, Value)]
+    goEvalE :: Env -> [(QName, Ty, [Pred], Term Checked)] -> IO [(QName, Value)]
     goEvalE _ [] = return []
     goEvalE h ((x, t, ps, m) : ds)
       | hasHoles m = return []

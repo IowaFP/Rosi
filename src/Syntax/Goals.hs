@@ -95,8 +95,7 @@ instance HasGoals Insts where
            Nothing -> return [i]
            Just is -> flatten (shiftNV [] 0 n is)
 
-instance HasGoals (Term DeOpped) where
-  flatten :: MonadRef m => Term DeOpped -> m (Term DeOpped)
+instance HasGoals (Term s) where
   flatten (EVar n qname)         = return $ EVar n qname
   flatten (ELam x mty tm)        = ELam x <$> mapM flatten mty <*> flatten tm
   flatten (EApp ft xt)           = EApp <$> flatten ft <*> flatten xt
@@ -121,6 +120,15 @@ instance HasGoals (Term DeOpped) where
   flatten (ETyped tm ty)         = (`ETyped` ty) <$> flatten tm
   flatten (EStringLit s)         = return $ EStringLit s
   flatten (EHole s)              = return $ EHole s
+  flatten (EInfix ts)       = EInfix <$> mapM flatten ts
+
+instance HasGoals (EInfixToken s) where
+  flatten (Operator op) = return $ Operator op
+  flatten (Operand ts) = Operand <$> flatten ts
+
+instance HasGoals (AppTerm s) where
+  flatten (ATerm t) = ATerm <$> flatten t
+  flatten (AType ty) = AType <$> flatten ty
 
 isRefl :: Evid -> Bool
 isRefl VEqRefl  = True

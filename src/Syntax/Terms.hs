@@ -1,14 +1,14 @@
 {-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE UndecidableInstances #-}
 module Syntax.Terms where
 
-import Data.Generics hiding (Fixity (..), GT, TyCon)
+import Data.Generics hiding (Fixity (..), GT, TyCon, Generic)
 
 import Syntax.Common
 import Syntax.Types
 import Data.List
-import GHC.TypeLits (TypeError, ErrorMessage (Text))
-import Data.Kind (Constraint)
-import GHC.TypeError (ErrorMessage(ShowType, (:<>:)))
+import Unsafe.Coerce (unsafeCoerce)
+import GHC.TypeLits (Symbol)
 
 --------------------------------------------------------------------------------
 -- Terms
@@ -20,32 +20,38 @@ data Const =
     -- TODO: can treat syn and ana as constants? is currently parse magic to insert identity function as default argument...
     -- TODO: can treat label and unlabel as constants with provided type argument?
 
-type family HasInfix s :: Constraint where
-  HasInfix Parsed = ()
-  HasInfix DePatterned = ()
-  HasInfix s = TypeError ('Text "Infix expressions not expected in compiler stage " ':<>: 'ShowType s)
+data Stage = Parsed | DePatterned | DeOpped | Checked
+  deriving (Eq, Show, Typeable)
 
-type family HasPatterns s :: Constraint where
-  HasPatterns Parsed = ()
-  HasPatterns s = TypeError ('Text "Binding Patterns not expected in compiler stage " ':<>: 'ShowType s)
+type family AllowedFeatures (s :: Stage) :: [Symbol] where
+  AllowedFeatures Parsed = '["InfixOps", "RecordPatterns"]
+  AllowedFeatures DePatterned = '["InfixOps"]
+  AllowedFeatures DeOpped = '[]
+  AllowedFeatures Checked = '["PrLams", "Casts"]
+  AllowedFeatures s = '[]
+
+type family HasFeature c s :: Bool where
+  HasFeature c s = Elem c (AllowedFeatures s)
+
+type family Elem (x :: k) (xs :: [k]) :: Bool where
+  Elem x (x ': xs) = True
+  Elem x (y ': xs) = Elem x xs
+  Elem x '[]       = False
 
 data Binder s where
   PatternVar :: String -> Binder s
-  PatternRecord ::  HasPatterns s => [(String, Binder s)] -> Binder s
+  PatternRecord :: HasFeature "RecordPatterns" s ~ True => [(String, Binder s)] -> Binder s
 
 deriving instance (Show (Binder s))
 deriving instance (Eq (Binder s))
-
-data Stage = Parsed | DePatterned | DeOpped
-  deriving (Eq, Show, Typeable)
-
+deriving instance (Typeable (Binder s))
 
 data Term (s :: Stage) where
   EVar :: Int -> QName -> Term s
   ELam :: Binder s -> (Maybe Ty) -> Term s -> Term s
   EApp :: Term s -> Term s -> Term s
   ETyLam :: String -> (Maybe Kind) -> Term s -> Term s
-  EPrLam :: Pred -> Term s -> Term s
+  EPrLam :: HasFeature "PrLams" s ~ True => Pred -> Term s -> Term s
   EExLam :: [(String, Maybe Kind)] ->
               [Pred] ->
               String ->
@@ -57,27 +63,49 @@ data Term (s :: Stage) where
   ELabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
   EUnlabel :: (Maybe TyCon) -> Term s -> Term s -> Term s
   EConst :: Const -> Term s
-  EInfix :: (HasInfix s) => [EInfixToken s] -> Term s
+  EInfix :: HasFeature "InfixOps" s ~ True => [EInfixToken s] -> Term s
   ELet :: Binder s -> Term s -> Term s -> Term s
-  ECast :: Term s -> Evid -> Term s
+  ECast :: HasFeature "Casts" s ~ True => Term s -> Evid -> Term s
   ETyped :: Term s -> Ty -> Term s
   EStringLit :: String -> Term s
   EHole :: String -> Term s
   deriving (Typeable)
 
+t :: Pred -> Term Parsed -> Term Parsed
+t p t' = EInfix []
+
+-- Type-level subset
+class Subset (sub :: [k]) (sup :: [k])
+instance Subset '[] sup
+instance (Elem x sup ~ True, Subset xs sup) => Subset (x ': xs) sup
+
+type family CanCoerceStage (s :: Stage) (s' :: Stage) where
+  CanCoerceStage s s' = Subset (AllowedFeatures s) (AllowedFeatures s')
+
+coerceStage :: CanCoerceStage s s' => t s -> t s'
+coerceStage = unsafeCoerce
+
 deriving instance Eq (Term Parsed)
 deriving instance Eq (Term DeOpped)
+deriving instance Eq (Term DePatterned)
+deriving instance Eq (Term Checked)
 
 deriving instance Show (Term Parsed)
+deriving instance Show (Term DePatterned)
 deriving instance Show (Term DeOpped)
+deriving instance Show (Term Checked)
 
 data EInfixToken s = Operator EOp | Operand (AppTerm s)
 
-deriving instance (Eq (EInfixToken Parsed))
-deriving instance (Eq (EInfixToken DeOpped))
+deriving instance Eq (EInfixToken Parsed)
+deriving instance Eq (EInfixToken DePatterned)
+deriving instance Eq (EInfixToken DeOpped)
+deriving instance Eq (EInfixToken Checked)
 
-deriving instance (Show (EInfixToken Parsed))
-deriving instance (Show (EInfixToken DeOpped))
+deriving instance Show (EInfixToken Parsed)
+deriving instance Show (EInfixToken DePatterned)
+deriving instance Show (EInfixToken DeOpped)
+deriving instance Show (EInfixToken Checked)
 
 
 instance Ord EOp where
@@ -98,15 +126,19 @@ labelFromString = ESing . TLab
 
 
 data EOp = Op Int QName (Maybe Fixity)
-  deriving (Eq, Show)
+  deriving (Eq, Show, Typeable, Data)
 
 data AppTerm s = AType Ty | ATerm (Term s)
 
 deriving instance (Eq (AppTerm Parsed))
 deriving instance (Eq (AppTerm DeOpped))
+deriving instance (Eq (AppTerm DePatterned))
+deriving instance (Eq (AppTerm Checked))
 
 deriving instance (Show (AppTerm Parsed))
 deriving instance (Show (AppTerm DeOpped))
+deriving instance Show (AppTerm DePatterned)
+deriving instance Show (AppTerm Checked)
 
 
 hasHoles :: Term s -> Bool
@@ -163,4 +195,3 @@ deBruijn = go [] where
   go h (LamP s m) = Lam <$> go (s : h) m
   go h (App m n)  = App <$> go h m <*> go h n
 
-  
