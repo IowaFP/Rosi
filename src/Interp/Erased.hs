@@ -196,7 +196,7 @@ eval' h (EInst t is) = inst (eval h t) is
     inst v (PrArg q : is)  = inst (prapp v (evalV h q)) is
     inst v (TyPack _ : is) = inst v is
     inst v (PrPack q : is) = inst (VPack (evalV h q) v) is
-    inst v (IVar _ _ : _)  = error "attempted to evaluate unsolved existential"
+    inst v (IVar _ : _)    = error "attempted to evaluate unsolved existential"
 eval' h (ESing t) = VSing (labelFromTy t)
 eval' h (ELabel (Just k) l e) =
   case k of

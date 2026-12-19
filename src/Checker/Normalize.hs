@@ -150,8 +150,8 @@ normalize eqns t@(TInst {}) =
         normI (PrArg v)  = return [(PrArg v, VEqRefl)]
         normI (TyPack t) = singleton . first TyPack <$> normalize eqns t
         normI (PrPack v) = return [(PrPack v, VEqRefl)]
-        normI i@(IVar n g) =
-          do minsts <- readGoal g
+        normI i@(IVar iv) =
+          do minsts <- readGoal iv
              case minsts of
                Nothing -> return [(i, VEqRefl)]
                Just is -> concat <$> mapM normI is

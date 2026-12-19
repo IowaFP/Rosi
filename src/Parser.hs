@@ -641,20 +641,20 @@ appTerm = do (t:ts) <- some (AType <$> (char '@' >> atype) <|> ATerm <$> aterm)
                  ]
 
   labeledTerm :: Term -> Maybe Term
-  labeledTerm t@(ELabel _ _ _) = Just t
-  labeledTerm _                = Nothing
+  labeledTerm t@(ELabel {}) = Just t
+  labeledTerm _             = Nothing
 
   buildNumber :: Int -> Term
   buildNumber 0 = EVar (-1) (reverse ["Data", "Nat", "Zero"])
   buildNumber n = EApp (EVar (-1) (reverse ["Data", "Nat", "Succ"])) (buildNumber (n - 1))
 
-  catAll = foldl (\t1 t2 -> EApp (EApp (EConst CConcat) t1) t2)
+  catAll = foldl (EApp . EApp (EConst CConcat))
 
   labelRecord :: String -> Term -> Term
-  labelRecord s t = ELabel Nothing (ESing (TLab s)) t
+  labelRecord = ELabel Nothing . ESing . TLab
 
 data TL = KindSig Kind | TypeDef Ty | TypeSig Ty | TermDef Term | ImportTL [String] | FixityDecl Fixity
-  deriving (Data, Eq, Show, Typeable)
+  deriving (Eq, Show, Typeable)
 
 data LHS = TypeLHS String | TermLHS String | ImportLHS | FixityLHS FixityKind
   deriving (Show)

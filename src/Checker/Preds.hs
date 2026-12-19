@@ -480,21 +480,21 @@ guesses prs =
 
   guessInstInst, guessExistsInst, guessForallInst, guessAppApp, guessApp :: Guesser
 
-  guessInstInst pr@(tcin, PEq (TInst [IVar {}, IVar _ g] _) _, _) =
+  guessInstInst pr@(tcin, PEq (TInst [IVar {}, IVar iv] _) _, _) =
     Just $
-    do trace $ unwords ["guessing", goalName g, ":= {}"]
-       writeGoal g []
+    do trace $ unwords ["guessing", goalName iv, ":= {}"]
+       writeGoal iv []
        return [pr]
-  guessInstInst pr@(tcin, PEq _ (TInst [IVar {}, IVar _ g] _), v) =
+  guessInstInst pr@(tcin, PEq _ (TInst [IVar {}, IVar iv] _), v) =
     Just $
-    do trace $ unwords ["guessing", goalName g, ":= {}"]
-       writeGoal g []
+    do trace $ unwords ["guessing", goalName iv, ":= {}"]
+       writeGoal iv []
        return [pr]
   guessInstInst _ = Nothing
 
   guessExistsInst pr@(tcin, PEq t u, v)
-    | TInst (IVar _ g : is) t' <- t, notExistential t', notUniversal u = Just $ guessEmpty g
-    | TInst (IVar _ g : is) u' <- u, notExistential u', notUniversal t = Just $ guessEmpty g
+    | TInst (IVar iv : is) t' <- t, notExistential t', notUniversal u = Just $ guessEmpty iv
+    | TInst (IVar iv : is) u' <- u, notExistential u', notUniversal t = Just $ guessEmpty iv
     where notExistential (TExists {})  = False
           notExistential (TExistsP {}) = False
           notExistential _             = True
@@ -511,24 +511,24 @@ guesses prs =
     | TInst [IVar {}] _ <- t, TForall {} <- u = Just $ guessInstantiation u t
     where -- There is a lot of similarity with the code in unifyInstantiating here...
           -- Assuming t starts with quantifiers, `u` starts with unknown instantiation
-          guessInstantiation t (TInst [IVar n g] u) =
+          guessInstantiation t (TInst [IVar iv] u) =
             do xs' <- mapM fresh xs
                refs <- replicateM (length xs) (newRef Nothing)
                l <- theLevel
-               let us = [TUnif (UV n l (Goal (x, r)) k) | x <- xs' | r <- refs | k <- ks ]
-               writeGoal g (map TyArg us)
+               let us = [TUnif (UV (ivShift iv) l (Goal (x, r)) k) | x <- xs' | r <- refs | k <- ks ]
+               writeGoal iv (map TyArg us)
                t''' <- instantiate t us
-               trace $ unlines [ unwords ["guessing", goalName g, ":=", show us]
+               trace $ unlines [ unwords ["guessing", goalName iv, ":=", show us]
                                , unwords ["refined goal to", renderString (ppr $ PEq t''' u)] ]
                return [(tcin, PEq t''' u, v)]  -- TODO: is `v` here actually a solution to the original problem?
 
             where (qus, t') = univQuants t
                   foralls = takeWhile isForall qus
-                  (xs, ks) = unzip [(x, k) | QuForall x k <- foralls]
+                  (xs, ks) = unzip [(x, k) | Forall x k <- foralls]
                   t'' = quantify (drop (length foralls) qus) t'
 
-                  isForall (QuForall {}) = True
-                  isForall _             = False
+                  isForall (Forall {}) = True
+                  isForall _           = False
 
                   instantiate t [] = return t
                   instantiate (TForall _ _ t) (u : us) =
@@ -632,11 +632,11 @@ guesses prs =
       walkI (PrArg v) = return [PrArg v]
       walkI (TyPack t) = singleton . TyPack <$> walk x u m t
       walkI (PrPack v) = return [PrPack v]
-      walkI (IVar n g) =
-        do mis <- readGoal g
+      walkI i@(IVar iv) =
+        do mis <- readGoal iv
            case mis of
-             Nothing  -> return [IVar n g]
-             Just is' -> walkIs (shiftN 0 n is')
+             Nothing  -> return [i]
+             Just is' -> walkIs (shiftN 0 (ivShift iv) is')
     walk x u m TString = return TString
     walk x u m (TPlus {}) = error "walk: TPlus should have been desugared by now"
     walk x u m (TConOrd {}) = error "walk: TConOrd should have been desugared by now"

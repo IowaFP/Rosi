@@ -90,16 +90,16 @@ promoteN v@(UV n l _ _) m (TInst is t) = liftM2 TInst <$> promoteIs is <*> promo
         promoteI i@(PrArg v)  = return (Just [i])
         promoteI (TyPack t)   =liftM (singleton . TyPack) <$> promoteN v n t
         promoteI i@(PrPack v) = return (Just [i])
-        promoteI i@(IVar n' g) =
-          do mis <- readGoal g
+        promoteI i@(IVar iv) =
+          do mis <- readGoal iv
              case mis of
-               Just is -> promoteIs (shiftN 0 n' is)
+               Just is -> promoteIs (shiftN 0 (ivShift iv) is)
                Nothing
-                 | n' >= n   -> return (Just [IVar (n' - n) g])
-                 | otherwise -> do g' <- newGoal (goalName g)
-                                   let newIs n = IVar n g'
-                                   writeGoal g [newIs (n - n')]
-                                   return (Just [newIs 0])
+                 | ivShift iv >= n -> return (Just [IVar iv { ivShift = ivShift iv - fromIntegral n }])
+                 | otherwise       -> do g' <- newGoal (goalName iv)
+                                         let newIs n = IVar iv {ivGoal = g'}
+                                         writeGoal iv [newIs (n - ivShift iv)]
+                                         return (Just [newIs 0])
 promoteN v n (TMapApp f) = liftM TMapApp <$> promoteN v n f
 promoteN v n t = error $ "promote: missing " ++ show t
 

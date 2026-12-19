@@ -26,6 +26,11 @@ instance Monoid (RDoc ann) where
 instance IsString (RDoc ann) where
   fromString = pure . fromString
 
+instance MonadRef (ReaderT PrinterOptions IO) where
+  readRef = liftIO . readRef
+  writeRef r = liftIO . writeRef r
+  newRef = liftIO . newRef
+
 class Printable t where
   ppr :: t -> RDoc ann
 
@@ -198,11 +203,11 @@ instance Printable Ty where
           pprI (PrArg _)  = mempty
           pprI (TyPack t) = "@!" <> parens (ppr t)
           pprI (PrPack _) = mempty
-          pprI (IVar n (Goal (s, r))) =
-            do minst <- liftIO $ readIORef r
+          pprI (IVar iv) =
+            do minst <- readGoal iv
                case minst of
-                 Nothing -> "^" <> ppre n <> "%" <> ppre s
-                 Just is -> sep (punctuate "," (map pprI $ shiftN 0 n is))
+                 Nothing -> "^" <> ppre (ivShift iv) <> "%" <> ppre (goalName iv)
+                 Just is -> sep (punctuate "," (map pprI $ shiftN 0 (ivShift iv) is))
 
   ppr (TCompl r0 r1) = fillSep [ppr r0 <+> "-", ppr r1]
   ppr (TPlus y z) = fillSep [parens (ppr y) <+> "+", parens (ppr z)] -- oops, need a precedence table...
@@ -294,10 +299,10 @@ instance Printable Term where
     pprI (PrArg _)  = mempty
     pprI (TyPack t) = "@!" <> parens (ppr t)
     pprI (PrPack _) = mempty
-    pprI (IVar n (Goal (s, r))) =
-      do minst <- liftIO $ readIORef r
+    pprI (IVar iv) =
+      do minst <- readGoal iv
          case minst of
-           Nothing -> ppre s
+           Nothing -> ppre (goalName iv)
            Just is -> sep (punctuate "," (map pprI is))
   ppr (ESing t) = "#" <> at 4 (ppr t)
   ppr (ELabel Nothing l m) = with 3 (fillSep [ppr l <+> ":=", at 3 (ppr m)])

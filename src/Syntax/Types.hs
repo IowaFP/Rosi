@@ -1,6 +1,8 @@
+{-# LANGUAGE TypeFamilies #-}
 module Syntax.Types where
 
 import Data.Bifunctor (first)
+import Data.Function
 import Data.Generics  hiding (Fixity (..), GT, TyCon)
 import Data.Sequence
 
@@ -55,13 +57,29 @@ instance Show Level where
   show Top    = "T"
   show (Lv i) = show i
 
+data IVar = IV { ivShift  :: Int, ivGoal :: Goal Insts }
+  deriving (Data, Show, Typeable)
+
+instance HasGoal IVar where
+  type GoalType IVar = Insts
+  goalName = goalName . ivGoal
+  goalRef  = goalRef . ivGoal
+
+instance Eq IVar where
+  (==) = (==) `on` goalRef
+
 data UVar = UV { uvShift :: Int, uvLevel :: Level, uvGoal :: Goal Ty, uvKind :: Kind }
   -- we essentially have a delayed shift call here: UV n l g k delays a
   -- shift of variables by n
   deriving (Data, Show, Typeable)
 
+instance HasGoal UVar where
+  type GoalType UVar = Ty
+  goalName = goalName . uvGoal
+  goalRef  = goalRef . uvGoal
+
 instance Eq UVar where
-  v == v' = goalRef (uvGoal v) == goalRef (uvGoal v')
+  (==) = (==) `on` goalRef
 
 data Expansions = Expanded Int | Unexpanded
   deriving (Data, Show)
@@ -93,7 +111,7 @@ unitTy = TConApp Pi (TRow [])
 boolTy :: Ty
 boolTy = TConApp Sigma (TRow [TLabeled (TLab "False") unitTy, TLabeled (TLab "True") unitTy])
 
-data Inst = TyArg Ty | PrArg Evid | TyPack Ty | PrPack Evid | IVar Int (Goal Insts)
+data Inst = TyArg Ty | PrArg Evid | TyPack Ty | PrPack Evid | IVar IVar
   deriving (Data, Eq, Show, Typeable)
 
 type Insts = [Inst]
@@ -141,27 +159,27 @@ rebindForall, rebindExists :: [(Name, Maybe Kind)] -> Ty -> Ty
 rebindForall = flip (foldr (uncurry TForall))
 rebindExists = flip (foldr (uncurry TExists))
 
-data Quant = QuForall String Kind | QuThen Pred | QuExists String Kind | QuExistsP Pred
+data Quant = Forall String Kind | Then Pred | Exists String Kind | ExistsP Pred
   deriving (Data, Eq, Show, Typeable)
 
 univQuants :: Ty -> ([Quant], Ty)
-univQuants (TForall x (Just k) t) = first (QuForall x k :) (univQuants t)
+univQuants (TForall x (Just k) t) = first (Forall x k :) (univQuants t)
 univQuants (TForall x Nothing t)  = error "quants: forall without kind"
-univQuants (TThen p t)            = first (QuThen p :) (univQuants t)
+univQuants (TThen p t)            = first (Then p :) (univQuants t)
 univQuants t                      = ([], t)
 
 existQuants :: Ty -> ([Quant], Ty)
-existQuants (TExists x (Just k) t) = first (QuExists x k :) (existQuants t)
+existQuants (TExists x (Just k) t) = first (Exists x k :) (existQuants t)
 existQuants (TExists x Nothing t)  = error "quants: exists without kind"
-existQuants (TExistsP p t)         = first (QuExistsP p :) (existQuants t)
+existQuants (TExistsP p t)         = first (ExistsP p :) (existQuants t)
 existQuants t                      = ([], t)
 
 quantify :: [Quant] -> Ty -> Ty
-quantify [] t                   = t
-quantify (QuForall x k : qus) t = TForall x (Just k) (quantify qus t)
-quantify (QuThen p : qus) t     = TThen p (quantify qus t)
-quantify (QuExists x k : qus) t = TExists x (Just k) (quantify qus t)
-quantify (QuExistsP p : qus) t  = TExistsP p (quantify qus t)
+quantify [] t                 = t
+quantify (Forall x k : qus) t = TForall x (Just k) (quantify qus t)
+quantify (Then p : qus) t     = TThen p (quantify qus t)
+quantify (Exists x k : qus) t = TExists x (Just k) (quantify qus t)
+quantify (ExistsP p : qus) t  = TExistsP p (quantify qus t)
 
 insts :: Ty -> (Seq Inst, Ty)
 insts (TInst is t) = first (fromList is ><) (insts t)

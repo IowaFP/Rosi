@@ -184,8 +184,8 @@ unifyInstantiating t u unify =
      let (uis, u'') = insts u'
      trace $ "7 " ++ renderString (ppr t') ++ " " ++ show (toList uis) ++ " " ++ renderString (ppr u'')
      case (t', u') of
-       (TInst [IVar _ g] t'', TInst [IVar _ g'] u'')
-         | goalRef g == goalRef g' -> unify t'' u''
+       (TInst [IVar iv] t'', TInst [IVar iv'] u'')
+         | goalRef iv == goalRef iv' -> unify t'' u''
        _ -> universals t' uis u'' -- loop t' uis u''
 
   where
@@ -212,8 +212,8 @@ unifyInstantiating t u unify =
     -- If there's an instantiation before a type argument, and there are
     -- predicates to be solved, solve them. This is weird corner case, but could
     -- arise with a type like `forall x. P x => forall y. ...`
-    universals t (IVar n g :<| is@(TyArg _ :<| _)) u =
-      do writeRef (goalRef g) . Just =<< mapM solve ps
+    universals t (IVar iv :<| is@(TyArg _ :<| _)) u =
+      do writeGoal iv =<< mapM solve ps
          universals t' is u
       where (ps, t') = thens t
             thens :: Ty -> ([Pred], Ty)
@@ -247,13 +247,13 @@ unifyInstantiating t u unify =
       -- cases. Because the unknown instantiation might also need to capture
       -- existentials, we generate a fresh unknown instantiation to add to the
       -- end of our solution.
-      | IVar n g :<| is' <- is =
-        do (insts, ts) <- solve n (take (length qts - length qus) qts) []
-           t'' <- instantiate shiftNV n ts (quantify (drop (length qts - length qus) qts) t')
+      | IVar iv :<| is' <- is =
+        do (insts, ts) <- solve (ivShift iv) (take (length qts - length qus) qts) []
+           t'' <- instantiate shiftNV (ivShift iv) ts (quantify (drop (length qts - length qus) qts) t')
            gr <- newRef Nothing
            name <- fresh "i"
-           let i' = IVar n (Goal (name, gr))
-           writeRef (goalRef g) (Just (insts ++ [i']))
+           let i' = IVar (IV (ivShift iv) (Goal (name, gr)))
+           writeGoal iv (insts ++ [i'])
            universals t'' (i' :<| is') u
       -- Don't actually know how this case is possible, but if we do get here
       -- we're out of ideas.
@@ -263,18 +263,18 @@ unifyInstantiating t u unify =
       where (qts, t') = univQuants t
             (qus, _) = univQuants u
 
-            solveEmpty (IVar n g) =
-              writeRef (goalRef g) (Just [])
+            solveEmpty (IVar iv) =
+              writeGoal iv []
             solveEmpty _ =
               __unificationFails(t, TInst (toList is) u)
 
             solve :: Int -> [Quant] -> [Ty] -> UnifyM ([Inst], [Ty])
             solve _ [] us =
               return ([], us)
-            solve n (QuForall x k : qs) us =
+            solve n (Forall x k : qs) us =
               do u <- typeGoal' x k
                  first (TyArg u :) <$> solve n qs (u : us)
-            solve n (QuThen p : qs) us =
+            solve n (Then p : qs) us =
               do g <- newGoal "v"
                  p' <- instantiate shiftNV n us p
                  require p' g
@@ -309,8 +309,8 @@ unifyInstantiating t u unify =
     -- If there's an instantiation before a pack, and there are existential
     -- predicates intervening, then pack them. This is also a weird corner case,
     -- and would arise with a type like `exists x. P x => exists y. ...`
-    existentials t (is@(_ :|> TyPack _) :|> IVar n g) u =
-      do writeRef (goalRef g) . Just =<< mapM solve ps
+    existentials t (is@(_ :|> TyPack _) :|> IVar iv) u =
+      do writeGoal iv =<< mapM solve ps
          existentials t is u'
       where (ps, u') = thens u
             thens :: Ty -> ([Pred], Ty)
@@ -338,13 +338,13 @@ unifyInstantiating t u unify =
       -- cases. Because the unknown instantiation might also need to capture
       -- universals, we generate a fresh unknown instantiation to add to the
       -- end of our solution.
-      | is' :|> IVar n g <- is =
-        do (insts, us) <- solve n (take (length qus - length qts) qus) []
-           u'' <- instantiate shiftNV n us (quantify (drop (length qus - length qts) qus) u')
+      | is' :|> IVar iv <- is =
+        do (insts, us) <- solve (ivShift iv) (take (length qus - length qts) qus) []
+           u'' <- instantiate shiftNV (ivShift iv) us (quantify (drop (length qus - length qts) qus) u')
            gr <- newRef Nothing
            name <- fresh "i"
-           let i' = IVar n (Goal (name, gr))
-           writeRef (goalRef g) (Just (insts ++ [i']))
+           let i' = IVar (IV (ivShift iv) (Goal (name, gr)))
+           writeGoal iv (insts ++ [i'])
            existentials t (is' :|> i') u''
       -- Don't actually know how this case is possible, but if we do get here
       -- we're out of ideas.
@@ -354,18 +354,18 @@ unifyInstantiating t u unify =
       where (qts, _) = existQuants t
             (qus, u') = existQuants u
 
-            solveEmpty (IVar n g) =
-              writeRef (goalRef g) (Just [])
+            solveEmpty (IVar iv) =
+              writeGoal iv []
             solveEmpty _ =
               __unificationFails(t, TInst (toList is) u)
 
             solve :: Int -> [Quant] -> [Ty] -> UnifyM ([Inst], [Ty])
             solve _ [] us =
               return ([], us)
-            solve n (QuExists x k : qs) us =
+            solve n (Exists x k : qs) us =
               do u <- typeGoal' x k
                  first (TyPack u :) <$> solve n qs (u : us)
-            solve n (QuExistsP p : qs) us =
+            solve n (ExistsP p : qs) us =
               do g <- newGoal "v"
                  p' <- instantiate shiftNV n us p
                  require p' g
@@ -386,10 +386,10 @@ unify0 :: HasCallStack => Ty -> Ty -> UnifyM Evid
 unify0 (TUnif v) (TUnif w)
   | goalRef (uvGoal v) == goalRef (uvGoal w) = return VEqRefl
 -- Solve instantiations around identical types
-unify0 (TUnif v) (TInst [IVar 0 (Goal (_, r))] (TUnif w))
+unify0 (TUnif v) (TInst [IVar (IV 0 (Goal (_, r)))] (TUnif w))
   | v == w = do writeRef r (Just [])
                 return VEqRefl
-unify0 (TInst [IVar 0 (Goal (_, r))] (TUnif w)) (TUnif v)
+unify0 (TInst [IVar (IV 0 (Goal (_, r)))] (TUnif w)) (TUnif v)
   | v == w = do writeRef r (Just [])
                 return VEqRefl
 -- This case doesn't seem to trigger. I don't know that it's *wrong*, tho.

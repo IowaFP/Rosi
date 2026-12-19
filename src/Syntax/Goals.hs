@@ -91,11 +91,11 @@ instance HasGoals Insts where
     flattenI (PrArg v)  = singleton . PrArg <$> flatten v
     flattenI (TyPack t) = singleton . TyPack <$> flatten t
     flattenI (PrPack v) = singleton . PrPack <$> flatten v
-    flattenI i@(IVar n (Goal (s, r))) =
-      do mis <- readRef r
+    flattenI i@(IVar iv) =
+      do mis <- readGoal iv
          case mis of
            Nothing -> return [i]
-           Just is -> flatten (shiftNV [] 0 n is)
+           Just is -> flatten (shiftNV [] 0 (ivShift iv) is)
 
 instance HasGoals Term where
   flatten = everywhereM (pure

@@ -70,7 +70,7 @@ wrapInst :: Ty -> (Ty -> CheckM Term) -> CheckM Term
 wrapInst expected k =
   do iv <- newRef Nothing
      name <- fresh "i"
-     flip EInst [IVar 0 (Goal (name, iv))] <$> k (TInst [IVar 0 (Goal (name, iv))] expected)
+     flip EInst [IVar (IV 0 (Goal (name, iv)))] <$> k (TInst [IVar (IV 0 (Goal (name, iv)))] expected)
 
 checkTerm0 :: Term -> Ty -> CheckM Term
 checkTerm0 (ETyLam v Nothing e) expected =
@@ -195,8 +195,8 @@ checkTerm0 e@(EConst c) expected =
   do ir <- newRef Nothing
      t <- constType c
      name <- fresh "i"
-     q <- expectT e t (TInst [IVar 0 (Goal (name, ir))] expected)
-     return (wrap q $ EInst e [IVar 0 (Goal (name, ir))])
+     q <- expectT e t (TInst [IVar (IV 0 (Goal (name, ir)))] expected)
+     return (wrap q $ EInst e [IVar (IV 0 (Goal (name, ir)))])
   where -- This is necessary because I don't yet support kind polymorphism, so I can't express the
         -- types of the constants directly
         constType CPrj =
@@ -403,10 +403,10 @@ generalize topLevel e =
                case mu of
                  Just u  -> fixInsts u >> return t
                  Nothing -> return t
-          fixInst t@(TInst [IVar _ (Goal (_, iref))] _) =
-            do mi <- readRef iref
+          fixInst t@(TInst [IVar iv] _) =
+            do mi <- readGoal iv
                case mi of
-                 Nothing -> do writeRef iref (Just [])
+                 Nothing -> do writeGoal iv []
                                return t
                  _       -> return t
           fixInst t = return t

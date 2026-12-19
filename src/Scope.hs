@@ -163,11 +163,11 @@ instance HasVars Term where
   scope (ELet (PatternRecord _) m n) = error "scope: Record Pattern in let"
   scope (ETyped m t) = ETyped <$> scope m <*> scope t
   scope (EInst m is) = EInst <$> scope m <*> (mapM scopeI is) where
-    scopeI (TyArg t)  = TyArg <$> scope t
-    scopeI (PrArg v)  = return (PrArg v)
-    scopeI (TyPack t) = TyPack <$> scope t
-    scopeI (PrPack v) = return (PrPack v)
-    scopeI (IVar n g) = return (IVar n g)
+    scopeI (TyArg t)    = TyArg <$> scope t
+    scopeI i@(PrArg _)  = return i
+    scopeI (TyPack t)   = TyPack <$> scope t
+    scopeI i@(PrPack _) = return i
+    scopeI i@(IVar _)   = return i
   scope e@(EStringLit {}) = return e
   scope e@(EHole {}) = return e
   -- These shouldn't have been created yet

@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 module Syntax.Common where
 
 import Data.Generics (Data, Typeable)
@@ -23,11 +24,17 @@ type QName = [Name]
 newtype Goal t = Goal (String, IORef (Maybe t))
   deriving (Data, Typeable)
 
-goalName :: Goal t -> String
-goalName (Goal (s, _)) = s
+class HasGoal t where
+  type GoalType t
+  goalName :: t -> String
+  goalRef  :: t -> IORef (Maybe (GoalType t))
 
-goalRef :: Goal t -> IORef (Maybe t)
-goalRef (Goal (_, r)) = r
+instance HasGoal (Goal t) where
+  type GoalType (Goal t) = t
+
+  goalName (Goal (s, _)) = s
+
+  goalRef (Goal (_, r)) = r
 
 instance Eq (Goal t) where
   Goal (x, _) == Goal (y, _) = x == y
@@ -48,6 +55,11 @@ instance MonadRef IO where
   writeRef = writeIORef
   newRef = newIORef
 
+readGoal :: (HasGoal g, MonadRef m) => g -> m (Maybe (GoalType g))
+readGoal = readRef . goalRef
+
+writeGoal :: (HasGoal g, Typeable (GoalType g), MonadRef m) => g -> GoalType g -> m ()
+writeGoal g x = writeRef (goalRef g) (Just x)
 
 --------------------------------------------------------------------------------
 -- Fixities

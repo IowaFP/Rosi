@@ -120,11 +120,11 @@ instance HasTyVars Ty where
 
 instance HasTyVars Insts where
   shiftNV vs j n = map shiftI where
-    shiftI (TyArg t)    = TyArg (shiftNV vs j n t)
-    shiftI (PrArg v)    = PrArg v
-    shiftI (TyPack t)   = TyPack (shiftNV vs j n t)
-    shiftI (PrPack v)   = PrPack v
-    shiftI (IVar n' ig) = IVar (n + n') ig
+    shiftI (TyArg t)  = TyArg (shiftNV vs j n t)
+    shiftI (PrArg v)  = PrArg v
+    shiftI (TyPack t) = TyPack (shiftNV vs j n t)
+    shiftI (PrPack v) = PrPack v
+    shiftI (IVar i)   = IVar i { ivShift = ivShift i + fromIntegral n }
 
   isFree ns = any isFreeI where
     isFreeI (TyArg t)   = isFree ns t
@@ -138,8 +138,8 @@ instance HasTyVars Insts where
     substI (PrArg v) = return [PrArg v]
     substI (TyPack u) = singleton . TyPack <$> subst v t u
     substI (PrPack v) = return [PrPack v]
-    substI i@(IVar n (Goal (_, r))) =
-      do minst <- readRef r
+    substI i@(IVar iv) =
+      do minst <- readGoal iv
          case minst of
            Nothing -> return [i]
            Just is -> concat <$> mapM substI is
@@ -228,8 +228,8 @@ instance HasUVars Ty where
   uvars level (TMapApp t) = uvars level t
   uvars _ TString = return empty
   uvars level (TCompl t1 t2) = uvars level t1 <.> uvars level t2
-  uvars level (TPlus _ _) = error "uvars: TPlus should be desugared by now"
-  uvars level (TConOrd _ _ _) = error "uvars: TConOrd should be desugared by now"
+  uvars level (TPlus {}) = error "uvars: TPlus should be desugared by now"
+  uvars level (TConOrd {}) = error "uvars: TConOrd should be desugared by now"
 
 instance HasUVars [Inst] where
   uvars level is = foldl union empty <$> mapM iuvars is where

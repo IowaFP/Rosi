@@ -283,11 +283,6 @@ newGoal x =
      v  <- newRef Nothing
      return (Goal (x', v))
 
-readGoal :: MonadCheck m => Goal a -> m (Maybe a)
-readGoal = readRef . goalRef
-
-writeGoal g = writeRef (goalRef g) . Just
-
 -- ==============================================================================
 -- The actual type checker monad
 -- ==============================================================================
